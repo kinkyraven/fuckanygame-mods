@@ -9,6 +9,7 @@ In **Games**, select Skyrim SE or Cyberpunk 2077. Choose **New profile → Mod r
 | [GTA VI](mods/gta-vi) | [Build from source](mods/gta-vi#build) | VODKA + [VISE](https://github.com/letilav0/VISE/releases/tag/v0.6.2) |
 | [Deadlock](mods/deadlock) | [Build from source](mods/deadlock#build) | Experimental HUD add-on and companion included |
 
-Use **Library → Import** for `.anymod` files, then **Install** in the profile. Use the ZIP for Vortex or MO2.
+- **`.anymod`** is a mod package for Fuck Any Game. Import it as-is via **Library → Import**, then choose **Install** in your profile.
+- **ZIP** is for mod managers like Vortex or MO2.
 
 [Checksums](SHA256SUMS) · [Mod development](docs/mod-development.md) · [C++ SDK](sdk/cpp) · [MIT](LICENSE) · [Skyrim dependency licences](mods/skyrim-se/THIRD-PARTY-NOTICES.txt)
