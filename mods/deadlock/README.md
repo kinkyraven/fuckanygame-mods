@@ -1,25 +1,15 @@
 # Deadlock
 
-**Experimental.** A HUD add-on logs kills, assists, deaths, ability use and cooldowns. The companion reads the log. HUD changes can cause missed events.
+**Experimental.** Tracks kills, assists, deaths, abilities and cooldowns. HUD updates can cause missed events.
 
-[Build from source](#build)
-
-## Install
-
-1. Extract `feg-deadlock.zip` outside the game folder. Disable earlier event add-ons and close their companions.
-2. Enable `feg-deadlock.vpk` as a [local mod](https://docs.deadlockmods.app/using-mod-manager/library). Disable other add-ons replacing `hud_data_feed.vxml_c`.
-3. Add `-condebug` to Steam launch options. The console log can grow over time.
-4. Restart Fuck Any Game. Import `feg-deadlock.anymod` via **Library → Import**.
-5. Run `feg-deadlock.exe`, then start Deadlock. Check **Game mod → Connect** with devices disconnected. Press Ctrl+C in the companion to stop.
+1. [Build the ZIP](#build) and unzip it outside the game folder. Close older companions.
+2. Enable `feg-deadlock.vpk` as a [local mod](https://docs.deadlockmods.app/using-mod-manager/library). Disable other add-ons that replace `hud_data_feed.vxml_c`.
+3. Add `-condebug` to Deadlock's Steam launch options. This creates a log that grows over time.
+4. Restart Fuck Any Game. Import `feg-deadlock.anymod` under **Library → Import**.
+5. Run `feg-deadlock.exe`, then open Deadlock. Test **Game mod → Connect** with devices disconnected. Press **Ctrl+C** to stop the companion.
 
 ## Build
 
-Windows, Rust, cargo-about, Node.js, Python
+On Windows with Rust, cargo-about, Node.js and Python, run `python mods/deadlock/package.py`.
 
-```powershell
-python mods/deadlock/package.py
-```
-
-**Output** `mods/deadlock/dist/feg-deadlock.zip`
-
-[MIT](LICENSE). Third-party notices are in the ZIP.
+[MIT](LICENSE). The ZIP in `mods/deadlock/dist` includes third-party notices.
