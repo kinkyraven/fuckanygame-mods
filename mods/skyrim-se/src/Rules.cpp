@@ -53,11 +53,12 @@ bool Rules::within(const std::optional<Ms>& since, Ms window) const {
 }
 
 std::optional<Ms> Rules::nextDeadline() const {
+    if (!active_) return nextReset_;
     std::optional<Ms> next;
     const auto consider = [&](Ms at) {
         if (!next || at < *next) next = at;
     };
-    if (active_ && lastTick_) consider(*lastTick_ + tune::kGameWatchdogMs);
+    if (lastTick_) consider(*lastTick_ + tune::kGameWatchdogMs);
     if (merge_) consider(merge_->first + tune::kMergeMs);
     for (const Dot& dot : dots_) {
         if (dot.running) consider(*dot.lastDrop + tune::kDotWindowMs);
@@ -69,7 +70,15 @@ std::optional<Ms> Rules::nextDeadline() const {
 
 void Rules::poll() {
     const Ms now = now_();
-    if (active_ && lastTick_ && now - *lastTick_ >= tune::kGameWatchdogMs) {
+    if (!active_) {
+        // A lost UDP reset must not leave the previous values held by FAG's heartbeat.
+        if (now >= nextReset_) {
+            send_(kReset);
+            nextReset_ = now + tune::kGameWatchdogMs;
+        }
+        return;
+    }
+    if (lastTick_ && now - *lastTick_ >= tune::kGameWatchdogMs) {
         deactivate();
         return;
     }
@@ -144,7 +153,10 @@ void Rules::sendState() {
 }
 
 void Rules::deactivate() {
-    if (active_) reset_();
+    if (active_) {
+        reset_();
+        nextReset_ = now_() + tune::kGameWatchdogMs;
+    }
     active_ = false;
     lastHealth_.reset();
     lastMaxHealth_.reset();
@@ -299,7 +311,7 @@ void Rules::killed() {
 }
 
 void Rules::endScene(std::uint32_t threadId) {
-    if (!scene_ || scene_->threadId != threadId) return;
+    if (!acceptingFacts() || !scene_ || scene_->threadId != threadId) return;
     scene_.reset();
     lastSceneSeen_.reset();
     sendState();

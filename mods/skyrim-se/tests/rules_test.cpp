@@ -74,6 +74,25 @@ void one_impact_combines_callbacks_but_separate_hits_are_never_throttled() {
     CHECK_EQ(game.sent.size(), 5u);
 }
 
+void rapid_hits_reach_the_sender_as_distinct_packets() {
+    Game game;
+    game.sent.clear();
+    game.rules.magic(DamageType::Burn, {});
+    game.hit(drop(1));
+    game.poll(30 - tune::kMergeMs);
+    game.hit(physical(40, DamageType::Slash));
+
+    std::vector<std::string> packets;
+    fag::SignalSender sender(std::string(kSlug), kDeclarations, kReset,
+                             [&](const std::string& packet) { packets.push_back(packet); });
+    for (const auto& payload : game.sent) sender.send(payload);
+    sender.pump();
+    const std::string prefix = "@game " + std::string(kSlug) + "\n";
+    CHECK_EQ(packets.size(), 3u);  // heartbeat and two impacts
+    CHECK_EQ(packets.at(1), prefix + "!damage=0.01\n!burn=0.01");
+    CHECK_EQ(packets.at(2), prefix + "!damage=0.4\n!slash=0.4");
+}
+
 void cause_and_direction_follow_the_game() {
     Game game;
     game.rules.damage(drop(10));
@@ -252,7 +271,7 @@ void inactivity_discards_state_and_pending_hits() {
         }
         CHECK_EQ(game.resets, 1);
         CHECK_EQ(game.last(), kReset);
-        CHECK(!game.rules.nextDeadline());
+        CHECK_EQ(*game.rules.nextDeadline(), game.now + tune::kGameWatchdogMs);
         const auto count = game.sent.size();
         game.rules.jumped();
         game.rules.healed(1, 42);
@@ -266,6 +285,25 @@ void inactivity_discards_state_and_pending_hits() {
         CHECK_EQ(game.last(), game.idle);
         CHECK_EQ(game.sent.size(), count + 1);
     }
+}
+
+void inactive_values_recover_after_a_lost_reset() {
+    Game game;
+    game.rules.scene({1, true, true, 2, 3});
+    game.now += tune::kGameWatchdogMs;
+    game.rules.endScene(1);
+    CHECK_EQ(game.resets, 1);
+    game.sent.clear();  // the first reset never reached FAG
+    game.poll(tune::kGameWatchdogMs - 1);
+    CHECK(game.sent.empty());
+    game.poll(1);
+    CHECK_EQ(game.sent.size(), 1u);
+    CHECK_EQ(game.last(), kReset);
+    game.poll(tune::kGameWatchdogMs);
+    CHECK_EQ(game.sent.size(), 2u);
+    CHECK_EQ(game.last(), kReset);
+    game.step();
+    CHECK_EQ(game.last(), game.idle);
 }
 
 void malformed_facts_cannot_inject_lines() {
@@ -316,6 +354,10 @@ std::string golden() {
 }
 
 void golden_lines_match_the_file() {
+    for (const auto& line : kDeclarations) {
+        CHECK(line.starts_with("@var ") || line.starts_with("@event "));
+        CHECK(line.find_first_of("\r\n") == std::string::npos);
+    }
     std::ifstream in(GOLDEN_LINES);
     std::ostringstream file;
     file << in.rdbuf();
@@ -334,6 +376,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     RUN(one_impact_combines_callbacks_but_separate_hits_are_never_throttled);
+    RUN(rapid_hits_reach_the_sender_as_distinct_packets);
     RUN(cause_and_direction_follow_the_game);
     RUN(fallback_subtracts_reported_damage_and_expired_health_buffs);
     RUN(physical_hit_data_is_consumed_once_per_signature);
@@ -342,6 +385,7 @@ int main(int argc, char** argv) {
     RUN(only_verified_player_state_is_reported);
     RUN(optional_state_needs_fresh_player_snapshots);
     RUN(inactivity_discards_state_and_pending_hits);
+    RUN(inactive_values_recover_after_a_lost_reset);
     RUN(malformed_facts_cannot_inject_lines);
     RUN(golden_lines_match_the_file);
     return check::report("rules_test");

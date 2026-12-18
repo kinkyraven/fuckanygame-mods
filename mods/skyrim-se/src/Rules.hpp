@@ -145,7 +145,7 @@ public:
     // A save loaded: stop everything and forget it.
     void reset();
 
-    // When poll() next has something to send: a merged hit or stale state.
+    // When to flush a hit, expire state or repeat an inactive snapshot.
     std::optional<Ms> nextDeadline() const;
     void poll();
 
@@ -186,6 +186,7 @@ private:
     Reset reset_;
 
     bool active_ = false;
+    Ms nextReset_ = now_() + tune::kGameWatchdogMs;
     std::optional<float> lastHealth_;
     std::optional<float> lastMaxHealth_;
     double seenDamage_ = 0;  // reported through damage() since the last tick
