@@ -14,10 +14,10 @@ static class Companion
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     static volatile bool stop;
 
-    static bool InGame()
+    static bool InGame(IntPtr window)
     {
         int pid;
-        GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+        GetWindowThreadProcessId(window, out pid);
         if (pid == 0) return false;
         try
         {
@@ -54,17 +54,21 @@ static class Companion
         udp.Send(bytes, bytes.Length, new IPEndPoint(IPAddress.Loopback, 42425));
     }
 
-    public static void Main()
+    public static void Main(string[] args)
     {
         bool first;
         using (var instance = new Mutex(true, @"Local\FegAoE2DE", out first))
         using (var udp = new UdpClient())
         {
             if (!first) return;
+            // The app owns the write end. A crash also closes the pipe.
+            if (args.Length == 1 && args[0] == "--managed")
+                new Thread(() => { Console.ReadLine(); stop = true; }) { IsBackground = true }.Start();
             Console.CancelKeyPress += (s, e) => { e.Cancel = true; stop = true; };
             var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games", "Age of Empires 2 DE");
             Console.WriteLine("Waiting for recorded multiplayer. Ctrl+C to stop.");
             var timer = Stopwatch.StartNew();
+            var hud = new Hud();
             string path = null;
             Match match = null;
             long scan = 0, heartbeat = 0;
@@ -88,7 +92,12 @@ static class Companion
                                 if (path != null) match = new Match(path);
                             }
                         }
-                        if (match != null && !match.Ended) message = match.Poll(now, InGame());
+                        if (match != null && !match.Ended)
+                        {
+                            var window = GetForegroundWindow();
+                            message = match.Poll(now, InGame(window), () => hud.Read(window));
+                            if (window != GetForegroundWindow()) message = match.Poll(now, false);
+                        }
                     }
                     catch (InvalidDataException ex) { Console.WriteLine(ex.Message); match = null; }
                     catch (IOException) { match = null; path = null; }

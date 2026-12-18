@@ -74,4 +74,10 @@ Send UTF-8 over UDP, WebSocket or HTTP POST to `127.0.0.1:42425`. Start each mes
 2. Zip the declared files with `mod.json` at the root. Rename the ZIP to `.anymod`.
 3. **Library → Import** registers signals. **Install** copies files into the game folder.
 
-[C++ SDK](../sdk/cpp)
+### Windows companions
+
+Use `"framework": "Windows companion"` in `mod.json`, and set the profile's `mod.name` to the manifest name. Put the standalone `companion.exe` at the root of the `.anymod` archive. Leave it out of `files` so it stays outside the game folder. Include a copy for manual startup in the download.
+
+Desktop builds with companion support check the game, mod name, version and executable SHA-256 against the app's approved releases. Play starts a matching executable with `--managed` and a stdin pipe. Exit when that pipe closes. Stop only closes a process the app started. Other builds of the companion require manual startup.
+
+[AoE II DE example](../mods/aoe2-de), [C++ SDK](../sdk/cpp)

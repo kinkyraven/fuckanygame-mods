@@ -45,10 +45,12 @@ sealed class Match
     readonly string path;
     readonly string profile;
     readonly LossCounter losses = new LossCounter();
+    readonly PopulationLoss population = new PopulationLoss();
     readonly HashSet<string> events = new HashSet<string>();
     long size, advanced = -100000, lastPoll, lastCounter = -100000;
     double activity, phase;
-    bool active;
+    bool active, hasMapCounters;
+    long nextDeath;
 
     public Match(string file)
     {
@@ -60,12 +62,14 @@ sealed class Match
 
     public bool Ended { get { return replay.Ended; } }
 
-    bool CheckLosses(long now)
+    bool CheckLosses(long now, Func<Population> readPopulation)
     {
-        if (!Directory.Exists(profile)) return false;
-        var current = new DirectoryInfo(profile).GetFiles("FEG*.xsdat")
+        var current = !Directory.Exists(profile) ? new FileInfo[0] : new DirectoryInfo(profile).GetFiles("FEG*.xsdat")
             .Where(f => f.Length == 44 && Math.Abs((DateTime.UtcNow - f.LastWriteTimeUtc).TotalSeconds) < 3)
             .ToArray();
+        // Once a map provides its own counters, never fall back on a missed write.
+        if (current.Length > 0) hasMapCounters = true;
+        if (!hasMapCounters) return population.Update(readPopulation == null ? null : readPopulation(), now);
         if (current.Length != 1)
         {
             losses.Reset();
@@ -79,7 +83,7 @@ sealed class Match
         }
     }
 
-    public string Poll(long now, bool focused)
+    public string Poll(long now, bool focused, Func<Population> readPopulation = null)
     {
         events.Clear();
         bool resumed = now - lastPoll > 1500;
@@ -101,6 +105,7 @@ sealed class Match
         if (!ready || !active || resumed || replay.Clock - previous > 15000)
         {
             losses.Reset();
+            population.Reset();
             events.Clear();
             activity = 0;
             active = ready;
@@ -111,9 +116,13 @@ sealed class Match
             lastCounter = now;
             try
             {
-                if (CheckLosses(now)) events.Add("unit_death");
+                if (CheckLosses(now, readPopulation) && now >= nextDeath)
+                {
+                    events.Add("unit_death");
+                    nextDeath = now + 5000;
+                }
             }
-            catch (IOException) { losses.Reset(); }
+            catch (IOException) { losses.Reset(); population.Reset(); }
         }
 
         // Orders lift the rhythm, then decay gradually while villagers work.

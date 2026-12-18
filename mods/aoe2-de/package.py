@@ -75,13 +75,18 @@ def main():
     exe = OUT / "feg-aoe2.exe"
     tests = OUT / "tests.exe"
     compile_args = [CSC, "/nologo", "/optimize+", "/warnaserror"]
-    sources = ["Replay.cs", "Match.cs", "Companion.cs"]
+    sdk = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/UnionMetadata"
+    metadata = max(sdk.glob("10.*/Windows.winmd"), key=lambda p: tuple(map(int, p.parent.name.split("."))))
+    compile_args += [f"/r:{metadata}", "/r:System.Runtime.dll", "/r:System.Runtime.WindowsRuntime.dll",
+                     "/r:System.Runtime.InteropServices.WindowsRuntime.dll"]
+    sources = ["Replay.cs", "Match.cs", "Companion.cs", "Population.cs"]
     subprocess.run([*compile_args, "/main:Tests", f"/out:{tests}", *sources, "Tests.cs"], cwd=HERE, check=True)
     subprocess.run([tests], check=True)
     subprocess.run([*compile_args, f"/out:{exe}", *sources], cwd=HERE, check=True)
     signals = OUT / "feg-aoe2.anymod"
     bundle = OUT / "aoe2-de-vibrator.anygame"
-    archive(signals, {name: (HERE / name).read_bytes() for name in ["mod.json", "LICENSE"]})
+    archive(signals, {"mod.json": (HERE / "mod.json").read_bytes(), "LICENSE": (HERE / "LICENSE").read_bytes(),
+                      "companion.exe": exe.read_bytes()})
     archive(bundle, {"profile.json": json.dumps(profile(), indent=2).encode()})
     files = {p.name: p.read_bytes() for p in [exe, signals, bundle, HERE / "LICENSE", HERE / "README.md"]}
     files["FEG AoE2/info.json"] = json.dumps({"Title": "FEG AoE2", "Author": MOD["author"]}).encode()

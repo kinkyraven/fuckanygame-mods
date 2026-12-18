@@ -57,6 +57,22 @@ static class Tests
         Check(!tick(53, 26), "stale sample left an armed counter");
     }
 
+    static void StandardMaps()
+    {
+        var loss = new PopulationLoss();
+        int time = 0;
+        Func<int, bool> read = n => loss.Update(new Population(n, 100), time += 375);
+        Check(!read(30) && !read(30) && !read(29) && read(29), "single drop");
+        Check(!read(29) && !read(25) && !read(25), "duplicate or bulk deletion");
+        Check(!read(26) && !read(26) && !read(25) && !read(24) && !read(24), "growth or staggered deletion");
+        Check(!read(23) && !read(24) && !read(24), "one-frame misread");
+        Check(!loss.Update(null, time += 375) && !read(23) && !read(23), "missing HUD");
+        time += 1500;
+        Check(!read(22) && !read(22), "stale baseline");
+        Check(!loss.Update(new Population(21, 105), time += 375) &&
+              !loss.Update(new Population(21, 105), time += 375), "housing change");
+    }
+
     static void Playback()
     {
         var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
@@ -91,6 +107,18 @@ static class Tests
             Check(!match.Poll(1200, true).Contains("!"), "refocus backlog");
             Check(match.Poll(8200, true).Contains("active=0"), "stale replay");
             File.Delete(counters);
+            var standard = new Match(path);
+            int used = 18;
+            Func<Population> hud = () => new Population(used, 25);
+            append();
+            standard.Poll(9000, true, hud);
+            standard.Poll(9400, true, hud);
+            used--;
+            standard.Poll(9800, true, hud);
+            Check(standard.Poll(10200, true, hud).Contains("!unit_death"), "HUD loss not forwarded");
+            used--;
+            standard.Poll(10600, true, hud);
+            Check(!standard.Poll(11000, true, hud).Contains("!unit_death"), "HUD loss cooldown");
             // Fifteen minutes of advancing ticks without any new orders or combat.
             var levels = new HashSet<string>();
             for (int i = 1; i <= 900; i++)
@@ -148,6 +176,7 @@ static class Tests
     {
         FragmentedReplay();
         Deaths();
+        StandardMaps();
         Playback();
         if (args.Length > 0) Audit(args[0]);
         Console.WriteLine("OK");
