@@ -1,26 +1,28 @@
-# Deadlock companion
+# FEG Deadlock
 
-Experimental. Valve has not confirmed this use is permitted. Avoid competitive play.
-The [Lovelock add-on](https://gamebanana.com/mods/710227) changes Deadlock's HUD scripts.
-The companion only reads the resulting console log. It never installs game files.
+Experimental Windows integration. Valve has not confirmed this use is permitted.
+Avoid competitive play. The VPK changes a HUD layout, so ban risk remains.
 
 ## Install
 
-1. Install the Lovelock Panorama add-on separately. Leave Lovelock's device companion closed.
-2. Add `-condebug` to Deadlock's Steam launch options. This writes a local log that can grow over time.
-3. [Build the companion](#build-and-test). Restart Fuck Any Game. Import `feg-deadlock.anymod` to make the events available while editing. It contains declarations only.
-4. Run `feg-deadlock.exe` outside the game directory, then start Deadlock. Steam libraries are detected automatically. For a custom path, pass the full path to `game\citadel\console.log` as the first argument.
-5. Use a Deadlock profile with Mod Link event inputs. Check the signals with devices disconnected first. Close the companion or press Ctrl+C to stop forwarding.
+1. Extract `feg-deadlock.zip` outside the game directory. Disable any previous event add-on and close its companion.
+2. Import `feg-deadlock.vpk` as a [local mod](https://docs.deadlockmods.app/using-mod-manager/library) and enable it. Other add-ons that replace `hud_data_feed.vxml_c` conflict.
+3. Add `-condebug` to Deadlock's Steam launch options. This writes a local console log that can grow over time.
+4. Restart Fuck Any Game and import `feg-deadlock.anymod`. It declares the five events for the profile editor. Run `feg-deadlock.exe`, then start Deadlock.
+5. Check the Deadlock profile's Mod Link signals with devices disconnected first. Close the companion or press Ctrl+C to stop forwarding.
 
-The five events are `death`, `kill`, `assist`, `ability_used` and `cooldown_ready`. The last two combine all slots. The app controls the device mappings. The feed appears on the first fresh Lovelock record and times out after about 35 seconds of silence. The next record reconnects it.
+Events are `death`, `kill`, `assist`, `ability_used` and `cooldown_ready`. Abilities combine all signature slots. These are HUD observations and can miss events, particularly when panels change or the player is spectating.
 
-Deadlock playback disables the app's key listener and overlay chip. If another session already started the listener, fully exit and reopen Fuck Any Game before starting the game. The OS panic shortcut remains available.
+The companion finds Steam libraries automatically. For a custom path, pass the full path to `game\citadel\console.log` as its first argument. Deadlock profiles disable gameplay hooks and the overlay chip in the updated app. The OS panic shortcut remains available.
+
+## How it works
+
+The FEG Panorama script reads local HUD transitions and logs `[FEG-DL/1] <session_ms> <sequence> <time_ms> <event>`. It emits a heartbeat every two seconds. The companion skips history, accepts only fresh, ordered FEG records and sends fixed signals to `127.0.0.1:42425`. Mod Link expires after five seconds of silence. All device mappings stay in the app.
 
 ## Build and test
 
-Run `python mods/deadlock/package.py` on Windows with Rust and cargo-about installed.
-The ZIP in `dist` excludes the third-party add-on. The reader targets [Lovelock schema 1](https://github.com/a55uka/aaahgock/blob/fd49220dccde1056e27b7df0f97ec90cdad2e808/mod/panorama/scripts/death_http_bridge.js). Verify the log prefix and event timing again after game or add-on updates.
+Run `python mods/deadlock/package.py` on Windows with Rust, cargo-about and Node installed. The build downloads a checksum-pinned [Modlock compiler](https://paralin.github.io/modlock/reference/cli), packages the VPK and checks its compiled script against a simulated HUD. Outputs go to `dist`. Recheck the [HUD layout](https://github.com/SteamTracking/GameTracking-Deadlock/tree/master/game/citadel/pak01_dir/panorama/layout) after game updates.
 
 ## Licence
 
-[MIT](LICENSE) · `THIRD-PARTY.txt` in `dist/feg-deadlock.zip`
+[MIT](LICENSE) · Dependency notices are in `THIRD-PARTY.txt` in the ZIP.

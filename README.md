@@ -5,7 +5,7 @@
 | [Skyrim SE](mods/skyrim-se) | 0.1.1 | [.anymod](https://fuckanygamecdn.kinkyraven.com/mods/skyrim-se-0.1.1.anymod) | [.zip](https://fuckanygamecdn.kinkyraven.com/mods/skyrim-se-0.1.1.zip) | [SKSE](https://skse.silverlock.org/) + [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) |
 | [Cyberpunk 2077](mods/cyberpunk-2077) | 0.1.1 | [.anymod](https://fuckanygamecdn.kinkyraven.com/mods/cyberpunk-2077-0.1.1.anymod) | [.zip](https://fuckanygamecdn.kinkyraven.com/mods/cyberpunk-2077-0.1.1.zip) | [RED4ext](https://github.com/WopsS/RED4ext/releases) + [redscript](https://github.com/jac3km4/redscript/releases) |
 | [GTA VI](mods/gta-vi) | Source only | | | VODKA + [VISE 0.6.2](https://github.com/letilav0/VISE/releases/tag/v0.6.2) |
-| [Deadlock](mods/deadlock) | Experimental companion | | | [Lovelock](https://gamebanana.com/mods/710227) |
+| [Deadlock](mods/deadlock) | Experimental | | [Build locally](mods/deadlock#build-and-test) | Included Panorama add-on and companion |
 
 ## Install Skyrim or Cyberpunk
 

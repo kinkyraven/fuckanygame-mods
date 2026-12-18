@@ -1,4 +1,4 @@
-use super::lovelock::{Feed, Record, DECLARATIONS};
+use super::feed::{Feed, DECLARATIONS};
 use super::tail::Tail;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -13,60 +13,36 @@ fn imported_signals_match_the_heartbeat() {
     assert_eq!(lines.join("\n"), DECLARATIONS);
 }
 
-fn message(event: &str, sequence: u64) -> String {
-    format!(
-        r#"12/18 13:45:03 [Console] [DEADLOCK_DEATH_HOOK]{{"schema":1,"event":"{event}","mod_version":"0.1.0","session_id":"abc-1","client_time_ms":10000,"sequence":{sequence},"ability_slot":2}}"#
-    )
-}
-
 #[test]
-fn only_named_events_cross_mod_link_once_per_session() {
+fn forwards_only_fresh_feg_events_in_order() {
     let mut feed = Feed::default();
-    let ready = r#"[DEADLOCK_DEATH_HOOK]{"schema":1,"event":"hook_ready","session_id":"abc-1","client_time_ms":10000}"#;
-    assert_eq!(feed.parse(ready, 10001), Some(Record::Ready));
-    for (i, (source, signal)) in [
-        ("local_player_death", "death"),
-        ("local_player_kill", "kill"),
-        ("local_player_assist", "assist"),
-        ("ability_used", "ability_used"),
-        ("ability_cooldown_ready", "cooldown_ready"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let line = message(source, i as u64 + 1);
-        assert_eq!(feed.parse(&line, 10100), Some(Record::Event(signal)));
-        assert!(DECLARATIONS
-            .lines()
-            .any(|l| l == format!("@event {signal}")));
-        assert_eq!(feed.parse(&line, 10101), None);
-    }
-    let first = message("local_player_death", 1);
-    assert_eq!(feed.parse(&first, 10102), None);
-    assert_eq!(
-        feed.parse(&first.replace("abc-1", "abc-2"), 10103),
-        Some(Record::Event("death"))
-    );
-}
-
-#[test]
-fn rejects_stale_future_chat_malformed_and_unknown_events() {
-    let mut feed = Feed::default();
-    let line = message("local_player_death", 1);
-    assert_eq!(feed.parse(&line, 15000), None);
-    assert_eq!(feed.parse(&line, 5000), None);
+    let mut packet = |line| feed.packet(line, 10000);
     for invalid in [
-        format!("Player: {line}"),
-        line.replace("[Console]", "[Chat]"),
-        line.replace("\"schema\":1", "\"schema\":2"),
-        line.replace("\"sequence\"", "\"missing\""),
-        message("ability_used", 1).replace("\"ability_slot\":2", "\"ability_slot\":0"),
-        message("~pain", 1),
-        line.replace('}', ""),
+        "Player: [FEG-DL/1] 7000 1 10000 death",
+        "[Chat] [FEG-DL/1] 7000 1 10000 kill",
+        "[FEG-DL/2] 7000 1 10000 death",
+        "[FEG-DL/1] 7000 1 7001 kill",
+        "[FEG-DL/1] 7000 1 13000 kill",
+        "[FEG-DL/1] 7000 1 10000 death ~pain",
+        "[FEG-DL/1] 7000 1 10000 unknown",
+        "[FEG-DL/1] 7000 0 10000 assist",
     ] {
-        assert_eq!(feed.parse(&invalid, 10000), None);
+        assert_eq!(packet(invalid), None);
     }
-    assert_eq!(feed.parse(&line, 10000), Some(Record::Event("death")));
+    assert_eq!(
+        packet("12/18 13:45:03 [Console] [FEG-DL/1] 7000 1 10000 heartbeat"),
+        Some(DECLARATIONS)
+    );
+    assert_eq!(
+        packet("[Panorama] [FEG-DL/1] 7000 2 10000 kill"),
+        Some("@game deadlock\n!kill")
+    );
+    assert_eq!(packet("[FEG-DL/1] 7000 2 10000 kill"), None);
+    assert_eq!(
+        packet("[FEG-DL/1] 9900 1 10000 assist"),
+        Some("@game deadlock\n!assist")
+    );
+    assert_eq!(packet("[FEG-DL/1] 7000 3 10000 kill"), None);
 }
 
 #[test]

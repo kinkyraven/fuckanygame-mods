@@ -4,7 +4,7 @@
   "game": "deadlock",
   "version": "dev",
   "author": "KinkyRaven",
-  "framework": "Lovelock",
+  "framework": "Panorama",
   "stimuli": false,
   "events": [
     { "name": "death" },
@@ -12,6 +12,5 @@
     { "name": "assist" },
     { "name": "ability_used" },
     { "name": "cooldown_ready" }
-  ],
-  "links": [{ "kind": "other", "url": "https://gamebanana.com/mods/710227" }]
+  ]
 }
