@@ -1,7 +1,7 @@
 @addField(PlayerPuppet)
 public let sexMods: ref<SexModsTracker>;
 
-// The callback provides a game-thread heartbeat. Only state reports refresh streams.
+// The callback provides a game-thread heartbeat. Only state reports refresh movement and status.
 public class SexModsFrameCallback extends DelayCallback {
   public let tracker: wref<SexModsTracker>;
 

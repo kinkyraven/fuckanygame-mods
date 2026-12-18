@@ -1,6 +1,4 @@
-// Turns facts about the player into Mod mode lines for Fuck Any Game.
-// Pure C++: no Skyrim, no Windows, and time only through the injected clock.
-// PLAN.md sections 5 to 11 are the spec.
+// Turns verified game facts into FAG variables and events.
 #pragma once
 
 #include <array>
@@ -9,79 +7,66 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sexmods {
 
 using Ms = std::int64_t;
 
-// Every tuning constant. Speeds are game units a second.
 namespace tune {
-    // Pain one-shots. f is health lost over real max health.
-    inline constexpr double kPainBase = 80;          // intensity = base + span * min(1, f / full)
-    inline constexpr double kPainSpan = 20;
-    inline constexpr double kFullDamage = 0.5;
-    inline constexpr double kDurationMin = 0.15;     // seconds = min + span * min(1, f / full)
-    inline constexpr double kDurationSpan = 0.45;
-    inline constexpr double kArrowDuration = 0.15;
-    inline constexpr double kMinDamage = 1;          // health points
+    inline constexpr double kMinDamage = 1;  // fallback health sampling noise threshold
     inline constexpr Ms kMergeMs = 8;
-    inline constexpr Ms kPainGapMs = 50;
-    inline constexpr Ms kStalePainMs = 250;
-    inline constexpr double kFrontDegrees = 60;      // within is front
-    inline constexpr double kBackDegrees = 120;      // beyond is back
+    inline constexpr double kFrontDegrees = 60;
+    inline constexpr double kBackDegrees = 120;
     inline constexpr Ms kMagicWindowMs = 150;
     inline constexpr Ms kFallWindowMs = 300;
-    inline constexpr float kLowHitRadius = 55;       // hit position to the nearest skeleton node
-
-    // Elemental streams.
+    inline constexpr float kLowHitRadius = 55;
     inline constexpr Ms kDotWindowMs = 500;
-    inline constexpr Ms kDotRefreshMs = 100;
-    inline constexpr int kDotIntensity = 40;
-
-    // Pleasure.
     inline constexpr Ms kTickMs = 100;
     inline constexpr Ms kGameWatchdogMs = 250;
-    inline constexpr double kSprintSpeed = 500;      // [unverified] measure in game
-    inline constexpr double kWalkDeadZone = 40;      // [unverified] measure in game
-    inline constexpr double kMoveMax = 60;
-    inline constexpr double kCombatFloor = 20;
-    inline constexpr double kHeatPerHit = 15;
-    inline constexpr double kHeatPerPowerHit = 25;
-    inline constexpr double kHeatPerKill = 25;
-    inline constexpr double kHeatMax = 100;
-    inline constexpr double kHeatDecay = 20;         // a second
-    inline constexpr double kHzMin = 0.5;            // hz = min + span * intensity / 100
-    inline constexpr double kHzSpan = 1.5;
-    inline constexpr Ms kPleasureGapMs = 100;
-    inline constexpr Ms kPleasureStopMs = 1000;
-    inline constexpr int kJumpIntensity = 50;
-    inline constexpr double kJumpDuration = 0.4;
-
     inline constexpr Ms kOptionalFreshMs = 500;
-    inline constexpr Ms kOptionalRefreshMs = 100;
-    inline constexpr int kDeviceVibrationIntensity = 50;
-
-    // Healing.
-    inline constexpr int kHealIntensity = 60;
-    inline constexpr double kHealDuration = 0.8;
     inline constexpr Ms kHealDedupeMs = 500;
-
-    inline constexpr std::size_t kLabelMax = 60;     // characters
 }
 
 inline constexpr std::string_view kSlug = "the-elder-scrolls-v-skyrim-special-edition";
-
-// The heartbeat's tag lines, also declared in mod.json.
-inline constexpr std::array<std::string_view, 5> kTags = {
-    "@tag groin_hit Groin and butt hits",
-    "@tag heavy_hit Heavy hits",
-    "@tag healing play=off Healing",
-    "@tag sexlab SexLab",
-    "@tag devious_devices Devious Devices",
+inline const std::vector<std::string> kDeclarations = {
+    "@var active 0 1",
+    "@var speed 0 500",
+    "@var in_combat 0 1",
+    "@var burn_active 0 1",
+    "@var frost_active 0 1",
+    "@var shock_active 0 1",
+    "@var poison_active 0 1",
+    "@var sexlab_stage 0 128",
+    "@var sexlab_stages 0 128",
+    "@var device_vibration 0 1",
+    "@event damage",
+    "@event slash",
+    "@event pierce",
+    "@event blunt",
+    "@event bite",
+    "@event arrow",
+    "@event burn",
+    "@event frost",
+    "@event shock",
+    "@event poison",
+    "@event explosion",
+    "@event fall",
+    "@event drowning",
+    "@event front_hit",
+    "@event back_hit",
+    "@event groin_hit",
+    "@event butt_hit",
+    "@event heavy_hit",
+    "@event hit_dealt",
+    "@event power_hit_dealt",
+    "@event kill",
+    "@event jump",
+    "@event healing",
 };
 
-// Burn to Poison are the elements, and stay together.
-enum class Pain { Generic, Slash, Pierce, Blunt, Bite, Whip, Burn, Frost, Shock, Poison, Explosion, Crush };
+// The four elements stay together for indexing ongoing damage.
+enum class DamageType { Generic, Slash, Pierce, Blunt, Bite, Arrow, Burn, Frost, Shock, Poison, Explosion, Fall, Drowning };
 
 // Who hurt the player. heading is degrees from the player's facing to the
 // attacker, 0 ahead and 180 or -180 behind, and is empty when there is no attacker.
@@ -92,7 +77,7 @@ struct Attacker {
 
 // What HitData says about a physical hit.
 struct Physical {
-    Pain type = Pain::Generic;
+    DamageType type = DamageType::Generic;
     bool low = false;    // nearest to the pelvis
     bool heavy = false;  // power attack, sneak attack or crit
 };
@@ -135,26 +120,23 @@ struct DeviceVibrationSnapshot {
     bool active = false;
 };
 
-// Removes control characters and cuts to max characters, so a label can't
-// break a line. Bytes that aren't UTF-8 become '?'.
-std::string cleanLabel(std::string_view raw, std::size_t max = tune::kLabelMax);
-
 // Not thread safe. The plugin calls every method under one lock: facts from the
 // game's threads, poll() from the deadline worker.
 class Rules {
 public:
     using Clock = std::function<Ms()>;
     using Send = std::function<void(std::string)>;
+    using Reset = std::function<void()>;
 
-    Rules(Clock now, Send send);
+    Rules(Clock now, Send send, Reset reset);
 
     void tick(const Tick& tick);
     void damage(const Damage& damage);
     // A hostile fire, frost, shock or poison effect reached the player.
-    void magic(Pain element, const Attacker& caster);
+    void magic(DamageType element, const Attacker& caster);
     void landed();
     void jumped();
-    void healed();
+    void healed(std::uint32_t effect, std::uint32_t caster);
     void dealtHit(bool power);
     void killed();
     void scene(const SceneSnapshot& scene);
@@ -163,12 +145,12 @@ public:
     // A save loaded: stop everything and forget it.
     void reset();
 
-    // When poll() next has something to send: a merged hit or a stream's stop.
+    // When poll() next has something to send: a merged hit or stale state.
     std::optional<Ms> nextDeadline() const;
     void poll();
 
 private:
-    // One strict 8 ms group, or the strongest completed group waiting for the gap.
+    // Group damage callbacks for one impact and allow a late cause to arrive.
     struct Hit {
         double amount = 0;
         double biggest = 0;
@@ -181,14 +163,11 @@ private:
 
     struct Dot {
         std::optional<Ms> lastDrop;
-        std::optional<Ms> lastSent;
         bool running = false;
-        bool hadToward = false;
-        bool hadLabel = false;
     };
 
     struct Magic {
-        Pain element = Pain::Generic;
+        DamageType element = DamageType::Generic;
         Attacker caster;
         Ms at = 0;
     };
@@ -196,19 +175,15 @@ private:
     void drop(const Damage& damage);
     void addHit(const Damage& damage, const Physical& what, const Attacker& attacker, bool unexplained);
     void sendHit(const Hit& hit);
-    void sendDot(Pain element, const Attacker& attacker);
-    void sendPleasure(int intensity);
-    void refreshOptional();
-    void stopScene();
-    void stopDeviceVibration();
+    void sendState();
     void deactivate();
     bool acceptingFacts();
-    Ms hitDeadline() const;
-    bool streaming(Pain element) const;
+    bool recentDrop(DamageType element) const;
     bool within(const std::optional<Ms>& since, Ms window) const;
 
     Clock now_;
     Send send_;
+    Reset reset_;
 
     bool active_ = false;
     std::optional<float> lastHealth_;
@@ -216,29 +191,29 @@ private:
     double seenDamage_ = 0;  // reported through damage() since the last tick
 
     std::optional<Hit> merge_;
-    std::optional<Hit> pending_;
-    std::optional<Ms> lastPain_;
     std::optional<Magic> magic_;
-    std::optional<Pain> lastElement_;
+    std::optional<DamageType> lastElement_;
     std::optional<Ms> landed_;
     std::array<Dot, 4> dots_;  // burn, frost, shock, poison
 
     std::optional<Ms> lastTick_;
     std::optional<Vec3> lastPosition_;
-    double heat_ = 0;
-    bool pleasureRunning_ = false;
-    std::optional<Ms> lastPleasure_;
-    std::optional<Ms> zeroSince_;  // pleasure intensity has been 0 since
-    std::optional<Ms> lastHeal_;
+    double speed_ = 0;
+    bool inCombat_ = false;
+    struct Heal {
+        std::uint32_t effect;
+        std::uint32_t caster;
+        Ms at;
+    };
+    std::optional<Heal> lastHeal_;
 
     std::optional<SceneSnapshot> scene_;
     std::optional<Ms> lastSceneSeen_;
-    std::optional<Ms> lastSceneSent_;
-    bool sceneRunning_ = false;
     std::optional<Ms> lastDeviceSeen_;
-    std::optional<Ms> lastDeviceSent_;
-    bool deviceActive_ = false;
-    bool deviceRunning_ = false;
 };
+
+inline constexpr auto kReset =
+    "active=0\nspeed=0\nin_combat=0\nburn_active=0\nfrost_active=0\nshock_active=0\npoison_active=0\n"
+    "sexlab_stage=0\nsexlab_stages=0\ndevice_vibration=0";
 
 }  // namespace sexmods

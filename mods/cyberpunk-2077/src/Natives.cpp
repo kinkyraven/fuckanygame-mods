@@ -17,11 +17,8 @@ sexmods::Ms nowMs() {
 class Bridge {
 public:
     Bridge(RED4ext::v1::PluginHandle handle, const RED4ext::v1::Sdk* sdk)
-        : handle_(handle), sdk_(sdk), sender_("cyberpunk-2077", {
-            "@tag groin_hit Groin and butt hits", "@tag boosts Healing and boosts",
-            "@tag head_hit Head hits", "@tag chest_hit Chest hits", "@tag belly_hit Belly hits",
-            "@tag back_hit Back hits", "@tag arms_hit Arm hits", "@tag hands_hit Hand hits", "@tag legs_hit Leg hits"}),
-          rules_(nowMs, [this](std::string line) { sender_.send(line); }) {
+        : handle_(handle), sdk_(sdk), sender_("cyberpunk-2077", sexmods::declarations(), sexmods::statePayload({})),
+          rules_(nowMs, [this](std::string payload) { sender_.send(payload); }, [this] { sender_.reset(); }) {
         sender_.start();
         worker_ = std::thread([this] { run(); });
     }
@@ -31,8 +28,6 @@ public:
             std::lock_guard lock(mutex_);
             closing_ = true;
             rules_.reset();
-            // Also stop when initialization failed before the first state.
-            sender_.send("~stop");
         }
         wake_.notify_one();
         if (worker_.joinable()) worker_.join();
@@ -47,10 +42,10 @@ public:
                 action(rules_);
             } catch (...) {
                 rules_.reset();
-                sender_.send("~stop");
+                sender_.reset();
             }
         } catch (...) {
-            sender_.send("~stop");
+            sender_.reset();
         }
         wake_.notify_one();
     }
@@ -68,18 +63,18 @@ private:
             std::unique_lock lock(mutex_);
             while (!closing_) {
                 try { rules_.poll(); }
-                catch (...) { rules_.reset(); sender_.send("~stop"); }
+                catch (...) { rules_.reset(); sender_.reset(); }
                 if (const auto next = rules_.nextDeadline()) {
                     const auto wait = std::chrono::milliseconds(std::max<sexmods::Ms>(0, *next - nowMs()));
                     wake_.wait_for(lock, wait);
                 } else wake_.wait(lock);
             }
-        } catch (...) { sender_.send("~stop"); }
+        } catch (...) { sender_.reset(); }
     }
 
     RED4ext::v1::PluginHandle handle_;
     const RED4ext::v1::Sdk* sdk_;
-    fag::StimSender sender_;
+    fag::SignalSender sender_;
     sexmods::Rules rules_;
     std::mutex mutex_;
     std::condition_variable wake_;
@@ -103,8 +98,10 @@ void SexModsHit(const Red::CString& type, float damage, float maxHealth, float f
                 const Red::CString& label, const Red::CString& location) {
     withBridge([&](Bridge& value) {
         value.apply([&](sexmods::Rules& rules) {
-            if (const auto pain = sexmods::painType({type.c_str(), type.Length()})) {
-                rules.hit({*pain, damage, maxHealth, facing, height, {label.c_str(), label.Length()},
+            if (const auto damageType = sexmods::damageType({type.c_str(), type.Length()})) {
+                // The signal protocol accepts numeric values only. Keep names in the local calibration log.
+                if (label.Length()) value.log({label.c_str(), label.Length()});
+                rules.hit({*damageType, damage, maxHealth, facing, height,
                     sexmods::bodyPart({location.c_str(), location.Length()})});
             }
         });

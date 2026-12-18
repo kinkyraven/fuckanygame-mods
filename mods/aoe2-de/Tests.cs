@@ -41,20 +41,20 @@ static class Tests
         var sample = new byte[44];
         BitConverter.GetBytes(20480201).CopyTo(sample, 0);
         BitConverter.GetBytes(20480201).CopyTo(sample, 40);
-        Func<int, int, bool> tick = (time, count) => {
+        Func<int, int, int> tick = (time, count) => {
             BitConverter.GetBytes(time).CopyTo(sample, 4);
             BitConverter.GetBytes(time * 2).CopyTo(sample, 8); // other player's casualties
             BitConverter.GetBytes(count).CopyTo(sample, 12);
-            return deaths.Update("map", sample, 2, time * 1000L, time * 600L);
+            return deaths.Update("map", sample, 2, time * 1000L);
         };
-        Check(!tick(20, 8) && !tick(21, 8), "baseline or opponent loss");
-        Check(tick(22, 9) && !tick(22, 9) && !tick(23, 19), "death, duplicate or cooldown");
-        Check(!tick(39, 22) && tick(40, 23), "gap must rebaseline");
+        Check(tick(20, 8) == 0 && tick(21, 8) == 0, "baseline or opponent loss");
+        Check(tick(22, 9) == 1 && tick(22, 9) == 0 && tick(23, 19) == 10, "consecutive death counts");
+        Check(tick(39, 22) == 0 && tick(40, 23) == 1, "gap must rebaseline");
         deaths.Reset();
-        Check(!tick(41, 24) && !tick(42, -1), "focus or defeat");
-        Check(!deaths.Update("map", new byte[20], 2, 42000, 30000), "short file");
-        Check(!tick(52, 25) && !deaths.Update("map", sample, 2, 900000, 33000), "stale snapshot");
-        Check(!tick(53, 26), "stale sample left an armed counter");
+        Check(tick(41, 24) == 0 && tick(42, -1) == 0, "focus or defeat");
+        Check(deaths.Update("map", new byte[20], 2, 42000) == 0, "short file");
+        Check(tick(52, 25) == 0 && deaths.Update("map", sample, 2, 900000) == 0, "stale snapshot");
+        Check(tick(53, 26) == 0, "stale sample left an armed counter");
     }
 
     static void StandardMaps()
@@ -90,7 +90,8 @@ static class Tests
             append();
             Check(!match.Poll(100, true).Contains("!"), "launch backlog");
             append();
-            Check(match.Poll(200, true).Contains("!build"), "missing construction");
+            append();
+            Check(match.Poll(200, true) == "active=1\n!build=2", "batched construction");
             Check(!match.Poll(300, true).Contains("!"), "duplicate construction");
             var counters = Path.Combine(dir.CreateSubdirectory("profile").FullName, "FEG Arena.xsdat");
             Action<int, int> snapshot = (time, count) => {
@@ -102,10 +103,12 @@ static class Tests
             Check(!match.Poll(500, true).Contains("!unit_death"), "first snapshot");
             snapshot(2, 6);
             Check(match.Poll(1000, true).Contains("!unit_death"), "death not forwarded");
+            snapshot(3, 9);
+            Check(match.Poll(1400, true) == "active=1\n!unit_death=3", "consecutive map losses");
             append();
-            Check(match.Poll(1100, false).Contains("active=0"), "unfocused");
-            Check(!match.Poll(1200, true).Contains("!"), "refocus backlog");
-            Check(match.Poll(8200, true).Contains("active=0"), "stale replay");
+            Check(match.Poll(1500, false).Contains("active=0"), "unfocused");
+            Check(!match.Poll(1600, true).Contains("!"), "refocus backlog");
+            Check(match.Poll(8600, true).Contains("active=0"), "stale replay");
             File.Delete(counters);
             var standard = new Match(path);
             int used = 18;
@@ -118,18 +121,8 @@ static class Tests
             Check(standard.Poll(10200, true, hud).Contains("!unit_death"), "HUD loss not forwarded");
             used--;
             standard.Poll(10600, true, hud);
-            Check(!standard.Poll(11000, true, hud).Contains("!unit_death"), "HUD loss cooldown");
-            // Fifteen minutes of advancing ticks without any new orders or combat.
-            var levels = new HashSet<string>();
-            for (int i = 1; i <= 900; i++)
-            {
-                using (var writer = new BinaryWriter(File.Open(path, FileMode.Append)))
-                    foreach (int n in new[] { 2, 1000, 3, 0, 0, 0 }) writer.Write(n);
-                string packet = match.Poll(8200 + i * 1000, true);
-                Check(packet.StartsWith("active=1") && !packet.Contains("!"), "idle opening");
-                levels.Add(packet);
-            }
-            Check(levels.Count > 12, "flat opening");
+            Check(standard.Poll(11000, true, hud) == "active=1\n!unit_death", "consecutive HUD losses");
+            Check(standard.Poll(11400, true, hud) == "active=1", "idle match");
         }
         finally { dir.Delete(true); }
     }

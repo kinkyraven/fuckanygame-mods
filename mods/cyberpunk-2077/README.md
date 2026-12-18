@@ -1,11 +1,10 @@
 # Cyberpunk 2077
 
 1. Install [RED4ext](https://github.com/WopsS/RED4ext/releases) and [redscript](https://github.com/jac3km4/redscript/releases) for patch 2.31.
-2. In Fuck Any Game, choose **Games → Cyberpunk 2077 → New profile → Mod responses → Install**.
+2. [Build the mod](#build) and import the `.anymod` from `dist` in Fuck Any Game under **Library → Import**.
+3. Install the mod and configure responses and cooldowns in your Cyberpunk profile.
 
-[Download .anymod](https://fuckanygamecdn.kinkyraven.com/mods/cyberpunk-2077-0.1.1.anymod) or [mod manager ZIP](https://fuckanygamecdn.kinkyraven.com/mods/cyberpunk-2077-0.1.1.zip)
-
-Tracks movement, combat, hits and healing. Low-hit detection is off. In-game testing is pending.
+The mod reports movement, combat, hits, status effects and boosts. Damage is a fraction of the affected character's maximum health. Low-hit detection is off. In-game testing is pending.
 
 ## Build
 
@@ -17,3 +16,5 @@ Windows, VS 2022 C++, CMake and Ninja
 ```
 
 [Script checks](check-scripts.ps1), [MIT](LICENSE), [Third-party notices](THIRD-PARTY-NOTICES.txt)
+
+AI assisted.

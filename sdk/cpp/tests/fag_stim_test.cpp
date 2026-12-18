@@ -256,9 +256,44 @@ void a_failed_final_write_does_not_escape_destruction() {
     CHECK(finalStopAttempted);
 }
 
+void signal_batches_reset_without_stimuli() {
+    std::vector<std::string> sent;
+    fag::SignalSender sender("test", {"@var hp 0 100", "@event hit"}, "hp=0",
+                             [&](const std::string& packet) { sent.push_back(packet); });
+    sender.send("hp=30\n!hit");
+    sender.send("hp=20\n~stop");
+    sender.send("!hit\n@game other");
+    sender.pump();
+    CHECK_EQ(sent.size(), 2u);
+    CHECK_EQ(sent.at(0), "@game test\n@var hp 0 100\n@event hit");
+    CHECK_EQ(sent.at(1), "@game test\nhp=30\n!hit");
+    sender.send("!hit");
+    sender.reset();
+    sender.send("hp=100");
+    sender.pump();
+    CHECK_EQ(sent.size(), 4u);
+    CHECK_EQ(sent.at(2), "@game test\nhp=0");
+    CHECK_EQ(sent.at(3), "@game test\nhp=100");
+}
+
+void signal_shutdown_only_writes_declared_reset_values() {
+    for (const std::string reset : {"", "hp=0\nactive=0"}) {
+        std::vector<std::string> sent;
+        {
+            fag::SignalSender sender("test", {}, reset,
+                                     [&](const std::string& packet) { sent.push_back(packet); });
+            sender.start();
+        }
+        for (const auto& packet : sent) CHECK(packet.find('~') == std::string::npos);
+        if (!reset.empty()) CHECK_EQ(sent.at(sent.size() - 1), "@game test\n" + reset);
+    }
+}
+
 }  // namespace
 
 int main() {
+    RUN(signal_batches_reset_without_stimuli);
+    RUN(signal_shutdown_only_writes_declared_reset_values);
     RUN(every_line_is_its_own_datagram_with_the_game_prefix);
     RUN(heartbeat_goes_out_on_start_and_every_two_seconds);
     RUN(a_game_with_no_tags_sends_only_the_hello);

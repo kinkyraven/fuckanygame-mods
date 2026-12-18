@@ -8,14 +8,13 @@ Host a recorded multiplayer match on one of the included maps. Other players don
 2. Enable **FEG AoE2** under **Mods** and restart AoE.
 3. Choose **FEG Arabia**, **FEG Arena** or **FEG Black Forest**. Let players know the map saves each player's total losses to a local `.xsdat` file.
 
-The companion reads only your total. Once it detects the map counters, it stops reading the HUD for that match. Kills by other players or Gaia count. Simultaneous losses give one pulse. Stale counters suppress pulses, and the last loss at defeat can be missed.
+The companion reads only your total. Once it detects map counters, it stops reading the HUD for that match. Kills by other players or Gaia count. Stale counters are ignored. Defeat can hide the final loss.
 
 ## Troubleshooting
 
-- **No vibration?** Use a Fuck Any Game build with profile routing. Check **Connect** for `active=1`. The companion needs a growing multiplayer recording in `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\savegame` and AoE in the foreground.
-- **Delayed responses?** The game can write several orders at once. Responses follow orders, so a research pulse starts when you queue the upgrade. Output stops after seven seconds without advancing game time.
-- **Missed deaths?** On standard maps, keep the default population counter visible. Windows OCR needs two matching readings. A housing limit change, unreadable counter or focus change resets the comparison. Training a unit at the same time can hide a loss.
-- **Shocker settings** start at 10% of the assigned route for 300 ms. Events during the five-second cooldown are discarded.
+- **No signals?** Check **Connect** for `active=1`. The companion needs a growing multiplayer recording in `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\savegame` and AoE in the foreground.
+- **Delayed events?** Recordings can batch orders. Events report orders when issued, before completion. Repeated events in one update include a count, e.g. `!build=2`. The match becomes inactive after seven seconds without advancing game time.
+- **Missed deaths?** On standard maps, keep the default population counter visible. Windows OCR looks for a drop of exactly one between stable readings. A housing limit change, unreadable counter or focus change resets the comparison. Training a unit at the same time can hide a loss.
 
 ## Privacy and removal
 
@@ -25,7 +24,9 @@ The companion sends your signals to Fuck Any Game on this computer over UDP at `
 
 ## Build
 
-On Windows, install Python 3, the Windows SDK and the .NET Framework 4.x compiler. From the repository root, run `python mods/aoe2-de/package.py`. The ZIP goes into `mods/aoe2-de/dist`.
+On Windows, install Python 3, the Windows SDK and the .NET Framework 4.x compiler. From the repository root, run `python mods/aoe2-de/package.py`. The `.anymod` and ZIP go into `mods/aoe2-de/dist`.
+
+For reproducible binaries, run the build in a Visual Studio 2022 Developer PowerShell with the same compiler and Windows SDK.
 
 To check recordings without sending signals, run `mods\aoe2-de\dist\tests.exe "path to savegame"`.
 

@@ -2,55 +2,35 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <utility>
 
 namespace sexmods {
 namespace {
 
-    constexpr std::string_view kPleasureStream = "~pleasure.stroke#pleasure";
-    constexpr std::string_view kSceneStream = "~pleasure.thrust#sexlab";
-    constexpr std::string_view kDeviceStream = "~pleasure.vibrate#devious_devices";
+    bool isElement(DamageType type) { return type >= DamageType::Burn && type <= DamageType::Poison; }
 
-    bool isElement(Pain type) { return type >= Pain::Burn && type <= Pain::Poison; }
-
-    std::size_t dotIndex(Pain element) {
-        return static_cast<std::size_t>(element) - static_cast<std::size_t>(Pain::Burn);
+    std::size_t dotIndex(DamageType element) {
+        return static_cast<std::size_t>(element) - static_cast<std::size_t>(DamageType::Burn);
     }
 
-    std::string_view name(Pain type) {
+    std::string_view name(DamageType type) {
         switch (type) {
-            case Pain::Slash: return "slash";
-            case Pain::Pierce: return "pierce";
-            case Pain::Blunt: return "blunt";
-            case Pain::Bite: return "bite";
-            case Pain::Whip: return "whip";
-            case Pain::Burn: return "burn";
-            case Pain::Frost: return "frost";
-            case Pain::Shock: return "shock";
-            case Pain::Poison: return "poison";
-            case Pain::Explosion: return "explosion";
-            case Pain::Crush: return "crush";
-            case Pain::Generic: break;
+            case DamageType::Slash: return "slash";
+            case DamageType::Pierce: return "pierce";
+            case DamageType::Blunt: return "blunt";
+            case DamageType::Bite: return "bite";
+            case DamageType::Arrow: return "arrow";
+            case DamageType::Burn: return "burn";
+            case DamageType::Frost: return "frost";
+            case DamageType::Shock: return "shock";
+            case DamageType::Poison: return "poison";
+            case DamageType::Explosion: return "explosion";
+            case DamageType::Fall: return "fall";
+            case DamageType::Drowning: return "drowning";
+            case DamageType::Generic: break;
         }
         return "";
-    }
-
-    // "~pain.burn#dot-burn"
-    std::string dotStream(Pain element) {
-        const std::string type{name(element)};
-        return "~pain." + type + "#dot-" + type;
-    }
-
-    // At most two decimals, trailing zeros cut: 0.24, 0.4, 2.
-    std::string decimal(double value) {
-        const long long hundredths = std::llround(value * 100 + 1e-6);
-        std::string out = std::to_string(hundredths / 100);
-        if (const long long rest = hundredths % 100) {
-            out += '.';
-            out += static_cast<char>('0' + rest / 10);
-            if (rest % 10) out += static_cast<char>('0' + rest % 10);
-        }
-        return out;
     }
 
     enum class Side { Front, Back, Neither };
@@ -63,57 +43,13 @@ namespace {
         return Side::Neither;
     }
 
-    void addLabel(std::string& line, std::string_view name, std::string_view suffix = {}) {
-        std::string label = cleanLabel(name, tune::kLabelMax - suffix.size());
-        if (!suffix.empty()) label += label.empty() ? suffix.substr(1) : suffix;
-        if (!label.empty()) line += " label=" + label;
-    }
-
-    // Length of the UTF-8 sequence at the start of text, or 0 when it isn't one.
-    std::size_t utf8Length(std::string_view text) {
-        const auto at = [&](std::size_t i) { return i < text.size() ? static_cast<unsigned char>(text[i]) : 0u; };
-        const unsigned lead = at(0);
-        if (lead < 0x80) return 1;
-        const std::size_t length = lead >= 0xC2 && lead <= 0xDF ? 2 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 0;
-        for (std::size_t i = 1; i < length; ++i) {
-            if ((at(i) & 0xC0) != 0x80) return 0;
-        }
-        const unsigned second = at(1);
-        const bool outOfRange = (lead == 0xE0 && second < 0xA0) || (lead == 0xED && second > 0x9F) ||
-                                (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second > 0x8F);
-        return outOfRange ? 0 : length;
-    }
-
 }  // namespace
 
-std::string cleanLabel(std::string_view raw, std::size_t max) {
-    std::string out;
-    for (std::size_t i = 0, count = 0; i < raw.size() && count < max; ++count) {
-        const std::size_t length = utf8Length(raw.substr(i));
-        const auto byte = static_cast<unsigned char>(raw[i]);
-        if (length == 0) {
-            out += '?';
-        } else if (byte < 0x20 || byte == 0x7F) {
-            out += ' ';
-        } else {
-            out.append(raw, i, length);
-        }
-        i += std::max<std::size_t>(length, 1);
-    }
-    const auto first = out.find_first_not_of(' ');
-    if (first == std::string::npos) return {};
-    return out.substr(first, out.find_last_not_of(' ') - first + 1);
-}
-
-Rules::Rules(Clock now, Send send) : now_(std::move(now)), send_(std::move(send)) {}
+Rules::Rules(Clock now, Send send, Reset reset)
+    : now_(std::move(now)), send_(std::move(send)), reset_(std::move(reset)) {}
 
 bool Rules::within(const std::optional<Ms>& since, Ms window) const {
     return since && now_() >= *since && now_() - *since <= window;
-}
-
-Ms Rules::hitDeadline() const {
-    const Ms merged = pending_->first + tune::kMergeMs;
-    return lastPain_ ? std::max(merged, *lastPain_ + tune::kPainGapMs) : merged;
 }
 
 std::optional<Ms> Rules::nextDeadline() const {
@@ -123,12 +59,11 @@ std::optional<Ms> Rules::nextDeadline() const {
     };
     if (active_ && lastTick_) consider(*lastTick_ + tune::kGameWatchdogMs);
     if (merge_) consider(merge_->first + tune::kMergeMs);
-    if (pending_) consider(hitDeadline());
-    for (const Dot& stream : dots_) {
-        if (stream.running) consider(*stream.lastDrop + tune::kDotWindowMs);
+    for (const Dot& dot : dots_) {
+        if (dot.running) consider(*dot.lastDrop + tune::kDotWindowMs);
     }
     if (scene_ && lastSceneSeen_) consider(*lastSceneSeen_ + tune::kOptionalFreshMs);
-    if (deviceActive_ && lastDeviceSeen_) consider(*lastDeviceSeen_ + tune::kOptionalFreshMs);
+    if (lastDeviceSeen_) consider(*lastDeviceSeen_ + tune::kOptionalFreshMs);
     return next;
 }
 
@@ -139,31 +74,26 @@ void Rules::poll() {
         return;
     }
     if (merge_ && now - merge_->first >= tune::kMergeMs) {
-        if (!pending_ || merge_->amount > pending_->amount) pending_ = std::move(merge_);
+        sendHit(*merge_);
         merge_.reset();
     }
-    if (pending_ && now >= hitDeadline()) {
-        const Hit hit = std::move(*pending_);
-        pending_.reset();
-        if (hit.amount >= tune::kMinDamage && now - hit.first <= tune::kStalePainMs) {
-            lastPain_ = now;
-            sendHit(hit);
+    bool changed = false;
+    for (auto& dot : dots_) {
+        if (dot.running && now - *dot.lastDrop >= tune::kDotWindowMs) {
+            dot.running = false;
+            changed = true;
         }
     }
-    for (const Pain element : {Pain::Burn, Pain::Frost, Pain::Shock, Pain::Poison}) {
-        Dot& stream = dots_[dotIndex(element)];
-        if (stream.running && now - *stream.lastDrop >= tune::kDotWindowMs) {
-            stream.running = false;
-            stream.lastSent.reset();
-            stream.hadToward = false;
-            stream.hadLabel = false;
-            send_(dotStream(element) + " duration=stop");
-        }
+    if (lastSceneSeen_ && now - *lastSceneSeen_ >= tune::kOptionalFreshMs) {
+        scene_.reset();
+        lastSceneSeen_.reset();
+        changed = true;
     }
-    if (scene_ && lastSceneSeen_ && now - *lastSceneSeen_ >= tune::kOptionalFreshMs) stopScene();
-    if (deviceActive_ && lastDeviceSeen_ && now - *lastDeviceSeen_ >= tune::kOptionalFreshMs) {
-        stopDeviceVibration();
+    if (lastDeviceSeen_ && now - *lastDeviceSeen_ >= tune::kOptionalFreshMs) {
+        lastDeviceSeen_.reset();
+        changed = true;
     }
+    if (changed) sendState();
 }
 
 void Rules::tick(const Tick& tick) {
@@ -194,71 +124,44 @@ void Rules::tick(const Tick& tick) {
 
     const Ms now = now_();
     const double seconds = lastTick_ ? static_cast<double>(now - *lastTick_) / 1000 : 0;
-    double move = 0;
+    speed_ = 0;
     if (lastPosition_ && seconds > 0 && !tick.mounted) {
-        const double speed = std::hypot(tick.position.x - lastPosition_->x, tick.position.y - lastPosition_->y,
-                                        tick.position.z - lastPosition_->z) / seconds;
-        if (speed >= tune::kWalkDeadZone) move = tune::kMoveMax * std::min(1.0, speed / tune::kSprintSpeed);
+        speed_ = std::hypot(double(tick.position.x) - lastPosition_->x, double(tick.position.y) - lastPosition_->y,
+                            double(tick.position.z) - lastPosition_->z) / seconds;
     }
     lastTick_ = now;
     lastPosition_ = tick.position;
-
-    heat_ = std::max(0.0, heat_ - tune::kHeatDecay * seconds);
-    const double combat = std::max(heat_, tick.inCombat ? tune::kCombatFloor : 0.0);
-    sendPleasure(static_cast<int>(std::lround(std::max(move, combat))));
-    refreshOptional();
+    inCombat_ = tick.inCombat;
+    sendState();
 }
 
-// The whole line every time, so the same line starts, refreshes and restarts the stream.
-void Rules::sendPleasure(int intensity) {
-    const Ms now = now_();
-    if (intensity > 0) {
-        zeroSince_.reset();
-    } else {
-        if (!pleasureRunning_) return;
-        if (!zeroSince_) zeroSince_ = now;
-        if (now - *zeroSince_ >= tune::kPleasureStopMs) {
-            pleasureRunning_ = false;
-            zeroSince_.reset();
-            send_(std::string(kPleasureStream) + " duration=stop");
-            return;
-        }
-    }
-    if (lastPleasure_ && now - *lastPleasure_ < tune::kPleasureGapMs) return;
-    lastPleasure_ = now;
-    pleasureRunning_ = true;
-    send_(std::string(kPleasureStream) + " location=body intensity=" + std::to_string(intensity) +
-          " hz=" + decimal(tune::kHzMin + tune::kHzSpan * intensity / 100) + " ttl=1");
+// Resend the snapshot each tick so late connections and dropped packets recover.
+void Rules::sendState() {
+    send_(std::format("active=1\nspeed={}\nin_combat={:d}\nburn_active={:d}\nfrost_active={:d}\n"
+                      "shock_active={:d}\npoison_active={:d}\nsexlab_stage={}\nsexlab_stages={}\ndevice_vibration={:d}",
+                      speed_, inCombat_, dots_[0].running, dots_[1].running, dots_[2].running, dots_[3].running,
+                      scene_ ? scene_->stage : 0, scene_ ? scene_->stageCount : 0, lastDeviceSeen_.has_value()));
 }
 
 void Rules::deactivate() {
-    if (active_) send_("~stop");
+    if (active_) reset_();
     active_ = false;
     lastHealth_.reset();
     lastMaxHealth_.reset();
     seenDamage_ = 0;
     merge_.reset();
-    pending_.reset();
-    lastPain_.reset();
     magic_.reset();
     lastElement_.reset();
     landed_.reset();
     dots_ = {};
     lastTick_.reset();
     lastPosition_.reset();
-    heat_ = 0;
-    pleasureRunning_ = false;
-    zeroSince_.reset();
-    lastPleasure_.reset();
+    speed_ = 0;
+    inCombat_ = false;
     lastHeal_.reset();
     scene_.reset();
     lastSceneSeen_.reset();
-    lastSceneSent_.reset();
-    sceneRunning_ = false;
     lastDeviceSeen_.reset();
-    lastDeviceSent_.reset();
-    deviceActive_ = false;
-    deviceRunning_ = false;
 }
 
 void Rules::reset() {
@@ -277,23 +180,24 @@ void Rules::damage(const Damage& damage) {
     drop(damage);
 }
 
-// PLAN.md 5.1: the first cause that fits.
+// Match each health loss to the first available cause.
 void Rules::drop(const Damage& damage) {
     if (damage.physical) {
         addHit(damage, *damage.physical, damage.attacker, false);
         return;
     }
-    Pain type = Pain::Generic;
+    DamageType type = DamageType::Generic;
     Attacker attacker = damage.attacker;
     bool unexplained = false;
     if (magic_ && within(magic_->at, tune::kMagicWindowMs)) {
         type = magic_->element;
     } else if (within(landed_, tune::kFallWindowMs)) {
-        type = Pain::Crush;
-        attacker = {{}, "Fall"};
+        type = DamageType::Fall;
+        attacker = {};
     } else if (damage.underwater) {
-        attacker = {{}, "Drowning"};
-    } else if (lastElement_ && streaming(*lastElement_)) {
+        type = DamageType::Drowning;
+        attacker = {};
+    } else if (lastElement_ && recentDrop(*lastElement_)) {
         type = *lastElement_;  // damage over time outlasts the effect's arrival
     } else {
         unexplained = true;
@@ -301,25 +205,24 @@ void Rules::drop(const Damage& damage) {
 
     if (isElement(type)) {
         if (!attacker.heading && magic_ && magic_->element == type) attacker = magic_->caster;
-        const bool ongoing = streaming(type);
-        dots_[dotIndex(type)].lastDrop = now_();
+        auto& dot = dots_[dotIndex(type)];
+        const bool started = !dot.running && recentDrop(type);
+        dot.lastDrop = now_();
         lastElement_ = type;
-        if (ongoing) {
-            sendDot(type, attacker);
-            return;
+        if (started) {
+            dot.running = true;
+            sendState();
         }
     }
     addHit(damage, {type, false, false}, attacker, unexplained);
 }
 
-// A drop of this element within the window makes the next one a stream.
-bool Rules::streaming(Pain element) const {
+// A second drop of this element within the window indicates ongoing damage.
+bool Rules::recentDrop(DamageType element) const {
     const auto& last = dots_[dotIndex(element)].lastDrop;
     return last && now_() - *last < tune::kDotWindowMs;
 }
 
-// Only the first 8 ms belong to a group. During the 50 ms gap a later,
-// larger group replaces the waiting group without adding their damage.
 void Rules::addHit(const Damage& damage, const Physical& what, const Attacker& attacker, bool unexplained) {
     if (!merge_) {
         merge_.emplace();
@@ -337,58 +240,20 @@ void Rules::addHit(const Damage& damage, const Physical& what, const Attacker& a
 }
 
 void Rules::sendHit(const Hit& hit) {
-    const double scale = std::min(1.0, hit.amount / std::max(1.0f, hit.maxHealth) / tune::kFullDamage);
-    const long intensity = std::lround(tune::kPainBase + tune::kPainSpan * scale);
-    const double duration =
-        hit.what.type == Pain::Whip ? tune::kArrowDuration : tune::kDurationMin + tune::kDurationSpan * scale;
-    const Side from = hit.what.type == Pain::Explosion ? Side::Neither : side(hit.attacker.heading);
-    const bool low = hit.what.low && from != Side::Neither;
-
-    std::string line = "~pain";
-    if (hit.what.type != Pain::Generic) line += "." + std::string(name(hit.what.type));
-    if (low) {
-        line += from == Side::Front ? " location=genitals" : " location=anus";
-    } else {
-        line += " location=body";
-        if (from == Side::Front) line += " toward=genitals";
-        if (from == Side::Back) line += " toward=anus";
-    }
-    line += " intensity=" + std::to_string(intensity) + " duration=" + decimal(duration);
-    if (low && hit.what.heavy) {
-        line += " tags=groin_hit,heavy_hit";
-    } else if (low) {
-        line += " tags=groin_hit";
-    } else if (hit.what.heavy) {
-        line += " tags=heavy_hit";
-    }
-    addLabel(line, hit.attacker.name, !low ? "" : from == Side::Front ? " (groin)" : " (butt)");
-    send_(std::move(line));
+    // All attributes of an impact share the same fraction of maximum health lost.
+    const double fraction = std::min(1.0, hit.amount / hit.maxHealth);
+    std::string payload = std::format("!damage={}", fraction);
+    const auto add = [&](std::string_view event) { payload += std::format("\n!{}={}", event, fraction); };
+    if (hit.what.type != DamageType::Generic) add(name(hit.what.type));
+    const auto from = hit.what.type == DamageType::Explosion ? Side::Neither : side(hit.attacker.heading);
+    if (from == Side::Front) add("front_hit");
+    if (from == Side::Back) add("back_hit");
+    if (hit.what.low && from != Side::Neither) add(from == Side::Front ? "groin_hit" : "butt_hit");
+    if (hit.what.heavy) add("heavy_hit");
+    send_(std::move(payload));
 }
 
-void Rules::sendDot(Pain element, const Attacker& attacker) {
-    Dot& stream = dots_[dotIndex(element)];
-    const Ms now = now_();
-    if (stream.lastSent && now - *stream.lastSent < tune::kDotRefreshMs) return;
-    stream.lastSent = now;
-
-    std::string line = dotStream(element) + " location=body";
-    const Side from = side(attacker.heading);
-    if (from == Side::Front) line += " toward=genitals";
-    if (from == Side::Back) line += " toward=anus";
-    line += " intensity=" + std::to_string(tune::kDotIntensity) + " ttl=1";
-    addLabel(line, attacker.name);
-    const bool hasToward = from != Side::Neither;
-    const bool hasLabel = line.find(" label=") != std::string::npos;
-    if (stream.running && ((stream.hadToward && !hasToward) || (stream.hadLabel && !hasLabel))) {
-        send_(dotStream(element) + " duration=stop");
-    }
-    stream.running = true;
-    stream.hadToward = hasToward;
-    stream.hadLabel = hasLabel;
-    send_(std::move(line));
-}
-
-void Rules::magic(Pain element, const Attacker& caster) {
+void Rules::magic(DamageType element, const Attacker& caster) {
     if (!acceptingFacts() || !isElement(element)) return;
     magic_ = Magic{element, caster, now_()};
     // The effect can arrive just after the damage it explains.
@@ -406,103 +271,59 @@ void Rules::landed() {
     landed_ = now_();
     // As with magic(), the landing can arrive just after its damage.
     if (merge_ && merge_->unexplained) {
-        merge_->what.type = Pain::Crush;
-        merge_->attacker = {{}, "Fall"};
+        merge_->what.type = DamageType::Fall;
+        merge_->attacker = {};
         merge_->unexplained = false;
     }
 }
 
 void Rules::jumped() {
-    if (!acceptingFacts()) return;
-    send_("~pleasure.thrust location=body intensity=" + std::to_string(tune::kJumpIntensity) +
-          " duration=" + decimal(tune::kJumpDuration) + " label=Jump");
+    if (acceptingFacts()) send_("!jump");
 }
 
-void Rules::healed() {
+void Rules::healed(std::uint32_t effect, std::uint32_t caster) {
+    if (!acceptingFacts()) return;
     const Ms now = now_();
-    if (!acceptingFacts() || (lastHeal_ && now - *lastHeal_ < tune::kHealDedupeMs)) return;
-    lastHeal_ = now;
-    send_("~pain.pierce location=body intensity=" + std::to_string(tune::kHealIntensity) +
-          " duration=" + decimal(tune::kHealDuration) + " tags=healing label=Healing");
+    if (lastHeal_ && lastHeal_->effect == effect && lastHeal_->caster == caster &&
+        now - lastHeal_->at < tune::kHealDedupeMs) return;
+    lastHeal_ = Heal{effect, caster, now};
+    send_("!healing");
 }
 
 void Rules::dealtHit(bool power) {
-    if (!acceptingFacts()) return;
-    heat_ = std::min(tune::kHeatMax, heat_ + (power ? tune::kHeatPerPowerHit : tune::kHeatPerHit));
+    if (acceptingFacts()) send_(power ? "!hit_dealt\n!power_hit_dealt" : "!hit_dealt");
 }
 
 void Rules::killed() {
-    if (!acceptingFacts()) return;
-    heat_ = std::min(tune::kHeatMax, heat_ + tune::kHeatPerKill);
-}
-
-void Rules::stopScene() {
-    if (sceneRunning_) send_(std::string(kSceneStream) + " duration=stop");
-    scene_.reset();
-    lastSceneSeen_.reset();
-    lastSceneSent_.reset();
-    sceneRunning_ = false;
+    if (acceptingFacts()) send_("!kill");
 }
 
 void Rules::endScene(std::uint32_t threadId) {
-    if (scene_ && scene_->threadId == threadId) stopScene();
+    if (!scene_ || scene_->threadId != threadId) return;
+    scene_.reset();
+    lastSceneSeen_.reset();
+    sendState();
 }
 
 void Rules::scene(const SceneSnapshot& snapshot) {
     if (!acceptingFacts()) return;
-    if (!snapshot.playerPresent) {
-        endScene(snapshot.threadId);
-        return;
-    }
-    if (!snapshot.playing || snapshot.stageCount < 1 || snapshot.stageCount > 128 ||
+    if (!snapshot.playerPresent || !snapshot.playing || snapshot.stageCount < 1 || snapshot.stageCount > 128 ||
         snapshot.stage < 1 || snapshot.stage > snapshot.stageCount) {
         endScene(snapshot.threadId);
         return;
     }
-    if (scene_ && scene_->threadId != snapshot.threadId) stopScene();
+    const bool changed = !scene_ || scene_->stage != snapshot.stage || scene_->stageCount != snapshot.stageCount;
     scene_ = snapshot;
     lastSceneSeen_ = now_();
-    refreshOptional();
-}
-
-void Rules::stopDeviceVibration() {
-    if (deviceRunning_) send_(std::string(kDeviceStream) + " duration=stop");
-    lastDeviceSeen_.reset();
-    lastDeviceSent_.reset();
-    deviceActive_ = false;
-    deviceRunning_ = false;
+    if (changed) sendState();
 }
 
 void Rules::deviceVibration(const DeviceVibrationSnapshot& snapshot) {
     if (!acceptingFacts() || !snapshot.player) return;
-    if (!snapshot.active) {
-        stopDeviceVibration();
-        return;
-    }
-    deviceActive_ = true;
-    lastDeviceSeen_ = now_();
-    refreshOptional();
-}
-
-void Rules::refreshOptional() {
-    const Ms now = now_();
-    if (scene_ && (!lastSceneSent_ || now - *lastSceneSent_ >= tune::kOptionalRefreshMs)) {
-        const double progress = scene_->stageCount == 1
-                                    ? 0
-                                    : static_cast<double>(scene_->stage - 1) / (scene_->stageCount - 1);
-        const int intensity = static_cast<int>(std::lround(25 + 75 * progress));
-        lastSceneSent_ = now;
-        sceneRunning_ = true;
-        send_(std::string(kSceneStream) + " location=body intensity=" + std::to_string(intensity) +
-              " hz=" + decimal(0.5 + 1.5 * progress) + " ttl=1 tags=sexlab label=SexLab");
-    }
-    if (deviceActive_ && (!lastDeviceSent_ || now - *lastDeviceSent_ >= tune::kOptionalRefreshMs)) {
-        lastDeviceSent_ = now;
-        deviceRunning_ = true;
-        send_(std::string(kDeviceStream) + " location=body intensity=" +
-              std::to_string(tune::kDeviceVibrationIntensity) +
-              " ttl=1 tags=devious_devices label=Device vibration");
-    }
+    const bool changed = lastDeviceSeen_.has_value() != snapshot.active;
+    if (snapshot.active) lastDeviceSeen_ = now_();
+    else lastDeviceSeen_.reset();
+    if (changed) sendState();
 }
 
 }  // namespace sexmods

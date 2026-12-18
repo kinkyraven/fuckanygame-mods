@@ -45,7 +45,7 @@ static class Companion
     }
 
     const string Game = "@game age-of-empires-ii-definitive-edition\n";
-    const string Declarations = "@var active 0 1\n@var pace 0 100\n@event order\n@event build\n@event gather\n" +
+    const string Declarations = "@var active 0 1\n@event order\n@event build\n@event gather\n" +
         "@event villager\n@event train\n@event market\n@event research\n@event advance\n@event attack\n@event unit_death\n";
 
     static void Send(UdpClient udp, string message, bool heartbeat)
@@ -78,7 +78,7 @@ static class Companion
                 while (!stop)
                 {
                     long now = timer.ElapsedMilliseconds;
-                    string message = "active=0\npace=0";
+                    string message = "active=0";
                     try
                     {
                         if (now >= scan)
@@ -110,7 +110,7 @@ static class Companion
                     Thread.Sleep(125);
                 }
             }
-            finally { Send(udp, "active=0\npace=0", false); }
+            finally { Send(udp, "active=0", false); }
         }
     }
 }

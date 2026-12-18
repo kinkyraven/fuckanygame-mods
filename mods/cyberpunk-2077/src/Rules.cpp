@@ -2,35 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <utility>
 
 namespace sexmods {
 namespace {
-constexpr std::array<std::string_view, 9> kPainNames{
+constexpr std::array<std::string_view, 9> kDamageNames{
     "pierce", "slash", "blunt", "whip", "burn", "shock", "poison", "explosion", "crush"};
 constexpr std::array<std::string_view, 5> kBoostNames{"heal", "booster", "sandevistan", "berserk", "revive"};
-constexpr std::array<std::string_view, 4> kDotStreams{
-    "~pain.burn#dot-burn", "~pain.shock#dot-shock", "~pain.poison#dot-poison", "~pain.slash#dot-bleed"};
-constexpr std::array<std::string_view, 4> kDotLabels{"Burning", "Electrocuted", "Poisoned", "Bleeding"};
-constexpr std::array<std::string_view, 5> kBoostLines{
-    "~pain.pierce location=body intensity=60 duration=0.8 tags=boosts label=Healing",
-    "~pain.pierce location=body intensity=50 duration=0.6 tags=boosts label=Booster",
-    "~pain.shock location=body intensity=70 duration=1 tags=boosts label=Sandevistan",
-    "~pain.shock location=body intensity=70 duration=1 tags=boosts label=Berserk",
-    "~pain.shock location=body intensity=100 duration=1.5 tags=boosts label=Second Heart"};
-constexpr std::string_view kPleasure = "~pleasure.stroke#pleasure";
 constexpr std::array<std::string_view, 7> kBodyParts{"body", "head", "chest", "belly", "arms", "hands", "legs"};
-
-std::string decimal(double value) {
-    const auto cents = std::llround(value * 100);
-    std::string out = std::to_string(cents / 100);
-    if (const auto rest = cents % 100) {
-        out += '.';
-        out += static_cast<char>('0' + rest / 10);
-        if (rest % 10) out += static_cast<char>('0' + rest % 10);
-    }
-    return out;
-}
 
 std::size_t utf8Length(std::string_view text) {
     const auto at = [&](std::size_t i) { return i < text.size() ? static_cast<unsigned char>(text[i]) : 0u; };
@@ -48,9 +28,9 @@ std::size_t utf8Length(std::string_view text) {
 }
 }
 
-std::optional<Pain> painType(std::string_view value) {
-    for (std::size_t i = 0; i < kPainNames.size(); ++i) {
-        if (kPainNames[i] == value) return static_cast<Pain>(i);
+std::optional<Damage> damageType(std::string_view value) {
+    for (std::size_t i = 0; i < kDamageNames.size(); ++i) {
+        if (kDamageNames[i] == value) return static_cast<Damage>(i);
     }
     return std::nullopt;
 }
@@ -84,174 +64,114 @@ std::string cleanLabel(std::string_view raw, std::size_t max) {
     return out.substr(first, out.find_last_not_of(' ') - first + 1);
 }
 
-Rules::Rules(Clock now, Send send, bool calibrated)
-    : now_(std::move(now)), send_(std::move(send)), lowHitsCalibrated_(calibrated) {}
-
-Ms Rules::hitDeadline() const {
-    const Ms merged = pending_->first + tune::kMergeMs;
-    return lastPain_ ? std::max(merged, *lastPain_ + tune::kPainGapMs) : merged;
+std::vector<std::string> declarations() {
+    std::vector<std::string> lines{
+        "@var active 0 1", "@var speed 0 7.5", "@var in_combat 0 1", "@var burning 0 1",
+        "@var electrocuted 0 1", "@var poisoned 0 1", "@var bleeding 0 1",
+        "@event shot", "@event kill", "@event damage_dealt", "@event critical_hit", "@event hit"};
+    for (const auto name : kDamageNames) lines.push_back(std::format("@event {}_hit", name));
+    for (const auto name : {"front", "rear", "groin", "head", "chest", "belly", "back", "arms", "hands", "legs"})
+        lines.push_back(std::format("@event {}_hit", name));
+    lines.emplace_back("@event boosts");
+    for (const auto name : kBoostNames) lines.push_back(std::format("@event {}", name));
+    return lines;
 }
 
+std::string statePayload(const State& state) {
+    return std::format("active={:d}\nspeed={}\nin_combat={:d}\nburning={}\nelectrocuted={}\npoisoned={}\nbleeding={}",
+                       state.active, state.speed, state.inCombat, state.dots & 1, (state.dots >> 1) & 1,
+                       (state.dots >> 2) & 1, (state.dots >> 3) & 1);
+}
+
+Rules::Rules(Clock now, Send send, Reset reset, bool calibrated)
+    : now_(std::move(now)), send_(std::move(send)), reset_(std::move(reset)), lowHitsCalibrated_(calibrated) {}
+
 std::optional<Ms> Rules::nextDeadline() const {
-    std::optional<Ms> result;
-    const auto consider = [&](Ms at) { if (!result || at < *result) result = at; };
-    if (active_ && lastFrame_) consider(*lastFrame_ + tune::kGameWatchdogMs);
-    if (merging_) consider(merging_->first + tune::kMergeMs);
-    if (pending_) consider(hitDeadline());
-    return result;
+    if (!lastFrame_) return std::nullopt;
+    const Ms timeout = std::min(*lastFrame_ + tune::kGameWatchdogMs, stateExpires_);
+    return pending_ ? std::min(timeout, pending_->first + tune::kMergeMs) : timeout;
 }
 
 void Rules::poll() {
     const Ms now = now_();
-    if (active_ && lastFrame_ && now - *lastFrame_ >= tune::kGameWatchdogMs) {
-        deactivate();
+    if (lastFrame_ && (now - *lastFrame_ >= tune::kGameWatchdogMs || now >= stateExpires_)) {
+        reset();
         return;
     }
-    if (merging_ && now >= merging_->first + tune::kMergeMs) {
-        if (!pending_ || merging_->total > pending_->total) pending_ = std::move(merging_);
-        merging_.reset();
-    }
-    if (pending_ && now >= hitDeadline()) {
-        const Pending pending = std::move(*pending_);
+    if (pending_ && now - pending_->first >= tune::kMergeMs) {
+        const Pending hit = *pending_;
         pending_.reset();
-        if (pending.total >= 1 && now - pending.first <= tune::kStalePainMs) {
-            lastPain_ = now;
-            sendHit(pending);
-        }
+        if (hit.total >= 1 && now - hit.first <= tune::kGameWatchdogMs) sendHit(hit);
     }
 }
 
 bool Rules::acceptingFacts() {
     poll();
-    return active_;
-}
-
-void Rules::decayHeat() {
-    const Ms now = now_();
-    if (heatAt_) heat_ = std::max(0.0, heat_ - 20 * static_cast<double>(now - *heatAt_) / 1000);
-    heatAt_ = now;
+    return lastFrame_.has_value();
 }
 
 void Rules::state(const State& state) {
     if (!state.active || !std::isfinite(state.speed) || state.speed < 0 || state.dots > 15) {
-        deactivate();
+        reset();
         return;
     }
     poll();
-    active_ = true;
     lastFrame_ = now_();
-    current_ = state;
-    decayHeat();
-    pleasure();
-    const Ms now = now_();
-    for (std::size_t i = 0; i < kDotStreams.size(); ++i) {
-        const unsigned bit = 1u << i;
-        if (state.dots & bit) {
-            if (!(dots_ & bit) || !lastDot_[i] || now - *lastDot_[i] >= tune::kStatusRefreshMs) {
-                send_(std::string(kDotStreams[i]) + " location=body intensity=40 ttl=1 label=" + std::string(kDotLabels[i]));
-                lastDot_[i] = now;
-            }
-        } else if (dots_ & bit) {
-            send_(std::string(kDotStreams[i]) + " duration=stop");
-            lastDot_[i].reset();
-        }
-    }
-    dots_ = state.dots;
+    stateExpires_ = *lastFrame_ + tune::kStateTimeoutMs;
+    send_(statePayload(state));
 }
 
 void Rules::frame(bool active) {
     if (!active) {
-        deactivate();
+        reset();
         return;
     }
-    poll();
-    // A frame heartbeat may maintain a current state, but never resumes old
-    // movement or status facts after a pause or hitch. A fresh state does that.
-    if (active_) lastFrame_ = now_();
+    if (acceptingFacts()) lastFrame_ = now_();
 }
 
 void Rules::hit(const Hit& hit) {
     if (!acceptingFacts() || !std::isfinite(hit.damage) || hit.damage <= 0 ||
         !std::isfinite(hit.maxHealth) || hit.maxHealth <= 0 ||
-        static_cast<std::size_t>(hit.type) >= kPainNames.size() ||
+        static_cast<std::size_t>(hit.type) >= kDamageNames.size() ||
         static_cast<std::size_t>(hit.part) >= kBodyParts.size()) return;
-    // Keep the current pellet group separate from the strongest completed
-    // group waiting for the 50 ms gap. Compare their totals after 8 ms.
-    if (!merging_) merging_ = Pending{hit, 0, now_()};
-    Pending& pending = *merging_;
-    pending.total += hit.damage;
-    if (hit.damage > pending.biggest.damage) pending.biggest = hit;
+    // Group pellets from one impact, keeping the biggest pellet's classification.
+    if (!pending_) pending_ = Pending{hit, 0, now_()};
+    pending_->total += hit.damage;
+    if (hit.damage > pending_->biggest.damage) pending_->biggest = hit;
 }
 
 void Rules::sendHit(const Pending& pending) {
     const Hit& hit = pending.biggest;
-    const double scale = std::min(1.0, pending.total / hit.maxHealth / 0.5);
-    const int intensity = static_cast<int>(std::lround(80 + 20 * scale));
-    const double duration = 0.15 + 0.45 * scale;
+    const auto fraction = static_cast<float>(pending.total / hit.maxHealth);
+    if (!std::isfinite(fraction)) return;
     const bool front = std::isfinite(hit.facing) && hit.facing <= -0.5;
     const bool back = std::isfinite(hit.facing) && hit.facing >= 0.5;
     const bool torso = hit.part == BodyPart::Body || hit.part == BodyPart::Belly;
     const bool low = lowHitsCalibrated_ && torso && (front || back) && std::isfinite(hit.height) &&
                      hit.height >= tune::kLowMin && hit.height <= tune::kLowMax;
-    std::string line = "~pain." + std::string(kPainNames[static_cast<std::size_t>(hit.type)]);
-    const auto location = back && (hit.part == BodyPart::Chest || hit.part == BodyPart::Belly)
-        ? std::string_view("back") : kBodyParts[static_cast<std::size_t>(hit.part)];
-    line += " location=";
-    line += low ? (front ? "genitals" : "anus") : location;
-    if (!low && front) line += " toward=genitals";
-    if (!low && back) line += " toward=anus";
-    line += " intensity=" + std::to_string(intensity) + " duration=" + decimal(duration);
-    if (low) line += " tags=groin_hit";
-    else if (hit.part != BodyPart::Body) line += " tags=" + std::string(location) + "_hit";
-    const std::string_view suffix = !low ? "" : front ? " (groin)" : " (butt)";
-    std::string label = cleanLabel(hit.label, 60 - suffix.size());
-    if (!suffix.empty()) label += label.empty() ? suffix.substr(1) : suffix;
-    if (!label.empty()) line += " label=" + label;
-    send_(std::move(line));
+    auto location = kBodyParts[static_cast<std::size_t>(hit.part)];
+    if (low) location = "groin";
+    else if (back && (hit.part == BodyPart::Chest || hit.part == BodyPart::Belly)) location = "back";
+
+    auto payload = std::format("!hit={0}\n!{1}_hit={0}", fraction, kDamageNames[static_cast<std::size_t>(hit.type)]);
+    if (front || back) payload += std::format("\n!{}_hit={}", front ? "front" : "rear", fraction);
+    if (location != "body") payload += std::format("\n!{}_hit={}", location, fraction);
+    send_(std::move(payload));
 }
 
-void Rules::pleasure() {
-    const Ms now = now_();
-    const double move = current_.speed < 0.5 ? 0 : 60 * std::min(1.0, current_.speed / 7.5);
-    const double combat = std::max(heat_, current_.inCombat ? 20.0 : 0.0);
-    const int intensity = static_cast<int>(std::lround(std::max(move, combat)));
-    if (intensity > 0) zeroSince_.reset();
-    else {
-        if (!pleasureRunning_) return;
-        if (!zeroSince_) zeroSince_ = now;
-        if (now - *zeroSince_ >= tune::kPleasureStopMs) {
-            pleasureRunning_ = false;
-            zeroSince_.reset();
-            send_(std::string(kPleasure) + " duration=stop");
-            return;
-        }
-    }
-    if (lastPleasure_ && now - *lastPleasure_ < tune::kPleasureGapMs) return;
-    lastPleasure_ = now;
-    pleasureRunning_ = true;
-    send_(std::string(kPleasure) + " location=body intensity=" + std::to_string(intensity) +
-          " hz=" + decimal(0.5 + 1.5 * intensity / 100) + " ttl=1");
-}
-
-void Rules::dealt(double fraction, bool critical) {
+void Rules::dealt(float fraction, bool critical) {
     if (!acceptingFacts() || !std::isfinite(fraction) || fraction <= 0) return;
-    decayHeat();
-    heat_ = std::min(100.0, heat_ + 40 * std::min(1.0, fraction) * (critical ? 1.5 : 1));
-    pleasure();
+    auto payload = std::format("!damage_dealt={}", fraction);
+    if (critical) payload += std::format("\n!critical_hit={}", fraction);
+    send_(std::move(payload));
 }
 
 void Rules::shot() {
-    if (!acceptingFacts()) return;
-    decayHeat();
-    heat_ = std::min(100.0, heat_ + 15);
-    pleasure();
+    if (acceptingFacts()) send_("!shot");
 }
 
 void Rules::killed() {
-    if (!acceptingFacts()) return;
-    decayHeat();
-    heat_ = std::min(100.0, heat_ + 25);
-    pleasure();
+    if (acceptingFacts()) send_("!kill");
 }
 
 void Rules::boost(Boost key) {
@@ -260,27 +180,15 @@ void Rules::boost(Boost key) {
     const Ms now = now_();
     if (lastBoost_[index] && now - *lastBoost_[index] < tune::kBoostDedupeMs) return;
     lastBoost_[index] = now;
-    send_(std::string(kBoostLines[index]));
+    send_(std::format("!boosts\n!{}", kBoostNames[index]));
 }
 
-void Rules::deactivate() {
-    if (active_) send_("~stop");
-    active_ = false;
-    current_ = {};
+void Rules::reset() {
+    if (!lastFrame_) return;
     lastFrame_.reset();
-    heatAt_.reset();
-    heat_ = 0;
-    merging_.reset();
     pending_.reset();
-    lastPain_.reset();
-    lastPleasure_.reset();
-    zeroSince_.reset();
-    pleasureRunning_ = false;
-    dots_ = 0;
-    lastDot_ = {};
     lastBoost_ = {};
+    reset_();
 }
-
-void Rules::reset() { deactivate(); }
 
 }

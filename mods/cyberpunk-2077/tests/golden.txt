@@ -1,46 +1,93 @@
 @game cyberpunk-2077
-@tag groin_hit Groin and butt hits
-@tag boosts Healing and boosts
-@tag head_hit Head hits
-@tag chest_hit Chest hits
-@tag belly_hit Belly hits
-@tag back_hit Back hits
-@tag arms_hit Arm hits
-@tag hands_hit Hand hits
-@tag legs_hit Leg hits
-~pain.pierce location=body intensity=84 duration=0.24
-~pain.slash location=body intensity=84 duration=0.24
-~pain.blunt location=body intensity=84 duration=0.24
-~pain.whip location=body intensity=84 duration=0.24
-~pain.burn location=body intensity=84 duration=0.24
-~pain.shock location=body intensity=84 duration=0.24
-~pain.poison location=body intensity=84 duration=0.24
-~pain.explosion location=body intensity=84 duration=0.24
-~pain.crush location=body intensity=84 duration=0.24
-~pain.pierce location=body toward=genitals intensity=84 duration=0.24 label=Maelstrom Ganger
-~pain.slash location=anus intensity=90 duration=0.38 tags=groin_hit label=Tyger Claws Thug (butt)
-~pain.pierce location=genitals intensity=84 duration=0.24 tags=groin_hit label=Enemy (groin)
-~pleasure.stroke#pleasure location=body intensity=28 hz=0.92 ttl=1
-~stop
-~pain.burn#dot-burn location=body intensity=40 ttl=1 label=Burning
-~pain.shock#dot-shock location=body intensity=40 ttl=1 label=Electrocuted
-~pain.poison#dot-poison location=body intensity=40 ttl=1 label=Poisoned
-~pain.slash#dot-bleed location=body intensity=40 ttl=1 label=Bleeding
-~pain.burn#dot-burn duration=stop
-~pain.shock#dot-shock duration=stop
-~pain.poison#dot-poison duration=stop
-~pain.slash#dot-bleed duration=stop
-~pain.pierce location=body intensity=60 duration=0.8 tags=boosts label=Healing
-~pain.pierce location=body intensity=50 duration=0.6 tags=boosts label=Booster
-~pain.shock location=body intensity=70 duration=1 tags=boosts label=Sandevistan
-~pain.shock location=body intensity=70 duration=1 tags=boosts label=Berserk
-~pain.shock location=body intensity=100 duration=1.5 tags=boosts label=Second Heart
-~pleasure.stroke#pleasure location=body intensity=15 hz=0.73 ttl=1
-~pain.pierce location=head intensity=84 duration=0.24 tags=head_hit
-~pain.pierce location=chest intensity=84 duration=0.24 tags=chest_hit
-~pain.pierce location=belly intensity=84 duration=0.24 tags=belly_hit
-~pain.pierce location=arms intensity=84 duration=0.24 tags=arms_hit
-~pain.pierce location=hands intensity=84 duration=0.24 tags=hands_hit
-~pain.pierce location=legs intensity=84 duration=0.24 tags=legs_hit
-~pain.slash location=back toward=anus intensity=84 duration=0.24 tags=back_hit
-~pleasure.stroke#pleasure duration=stop
+@var active 0 1
+@var speed 0 7.5
+@var in_combat 0 1
+@var burning 0 1
+@var electrocuted 0 1
+@var poisoned 0 1
+@var bleeding 0 1
+@event shot
+@event kill
+@event damage_dealt
+@event critical_hit
+@event hit
+@event pierce_hit
+@event slash_hit
+@event blunt_hit
+@event whip_hit
+@event burn_hit
+@event shock_hit
+@event poison_hit
+@event explosion_hit
+@event crush_hit
+@event front_hit
+@event rear_hit
+@event groin_hit
+@event head_hit
+@event chest_hit
+@event belly_hit
+@event back_hit
+@event arms_hit
+@event hands_hit
+@event legs_hit
+@event boosts
+@event heal
+@event booster
+@event sandevistan
+@event berserk
+@event revive
+active=1
+speed=3.5
+in_combat=1
+burning=1
+electrocuted=1
+poisoned=1
+bleeding=1
+!shot
+!damage_dealt=0.25
+!critical_hit=0.25
+!kill
+!hit=0.1
+!pierce_hit=0.1
+!front_hit=0.1
+!head_hit=0.1
+!hit=0.2
+!slash_hit=0.2
+!rear_hit=0.2
+!back_hit=0.2
+!hit=0.1
+!blunt_hit=0.1
+!chest_hit=0.1
+!hit=0.1
+!whip_hit=0.1
+!belly_hit=0.1
+!hit=0.1
+!burn_hit=0.1
+!arms_hit=0.1
+!hit=0.1
+!shock_hit=0.1
+!hands_hit=0.1
+!hit=0.1
+!poison_hit=0.1
+!legs_hit=0.1
+!hit=0.1
+!explosion_hit=0.1
+!hit=0.1
+!crush_hit=0.1
+!boosts
+!heal
+!boosts
+!booster
+!boosts
+!sandevistan
+!boosts
+!berserk
+!boosts
+!revive
+active=0
+speed=0
+in_combat=0
+burning=0
+electrocuted=0
+poisoned=0
+bleeding=0

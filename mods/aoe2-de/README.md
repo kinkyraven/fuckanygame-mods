@@ -1,18 +1,14 @@
 # Age of Empires II DE
 
-[Download the mod and profile](https://github.com/kinkyraven/fuckanygame-mods/releases/download/aoe2-de-v0.1.1/feg-aoe2-0.1.1.zip) for Steam on Windows. Experimental.
+Steam on Windows. Experimental, AI assisted.
 
-Vibration responds to gathering, building and training villagers, even before combat.
+1. [Build the mod](DETAILS.md#build). In Fuck Any Game, turn on **Settings → Overlay → No hooks, no overlay** and restart the app.
+2. Import `feg-aoe2.anymod` under **Library → Import**. Create an AoE II DE profile and link **FEG AoE2 DE**.
+3. Enable **Record Game** in the multiplayer lobby. Start the profile with devices disconnected. If prompted, run `feg-aoe2.exe` from the ZIP.
+4. Keep AoE in front. Check **Game mod → Connect** for `active=1` and queue a villager to check `villager`.
 
-1. Unzip the download outside the game folder.
-2. In Fuck Any Game, turn on **Settings → Overlay → No hooks, no overlay** and restart the app.
-3. Use **Library → Import** for `feg-aoe2.anymod`, then `aoe2-de-vibrator.anygame`.
-4. Turn on **Record Game** in the multiplayer lobby. Start **AoE2 DE Vibrator** with devices disconnected for the first test.
+Configure device responses and cooldowns in your profile. Use `active` to limit output to the match.
 
-If the companion doesn't start, run `feg-aoe2.exe`. Keep AoE in front and check **Connect** for a changing `pace`.
+On standard maps, `unit_death` is an estimate. A deletion, conversion or misread population count can trigger it.
 
-## Optional Shocker
-
-**Off by default.** A population drop of one counts as a death. Larger drops are ignored. Deletions, conversions and misread numbers can cause false triggers. Test `unit_death` before enabling Shocker. Pulses are at least five seconds apart.
-
-[Custom maps, troubleshooting and builds](https://github.com/kinkyraven/fuckanygame-mods/blob/main/mods/aoe2-de/DETAILS.md)
+[Custom maps, troubleshooting and builds](DETAILS.md)

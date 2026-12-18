@@ -1,10 +1,10 @@
 // Sends Mod mode lines to Fuck Any Game over UDP, 127.0.0.1:42425.
 //
-//   fag::StimSender fag("my-game-slug", {"@tag groin_hit Groin and butt hits"});
+//   fag::SignalSender fag("my-game-slug", {"@var hp 0 100", "@event hit"}, "hp=0");
 //   fag.start();
-//   fag.send("~pain.slash location=body intensity=90 duration=0.3 label=Draugr");
+//   fag.send("hp=75\n!hit");
 //
-// C++20, Windows, link ws2_32. Lines are lowercase and have no newlines.
+// C++20, Windows, link ws2_32. Signal batches share one datagram.
 // Streams are refreshed by the game loop, never by this header.
 #pragma once
 
@@ -100,12 +100,17 @@ public:
     // Queues a line and returns. Safe from any thread, never waits on the network.
     // Taking a view keeps allocation inside this exception boundary.
     void send(std::string_view line) noexcept {
-        const bool stop = isStop(line);
+        if (line.find_first_of("\r\n") == std::string_view::npos) enqueue(line, isStop(line));
+    }
+
+private:
+    friend class SignalSender;
+
+    void enqueue(std::string_view line, bool stop) noexcept {
         try {
             std::lock_guard lock(mutex_);
             if (stopping_) return;
-            if (prefix_.size() > kDatagramLimit || line.size() > kDatagramLimit - prefix_.size() ||
-                line.find_first_of("\r\n") != std::string_view::npos) return;
+            if (prefix_.size() > kDatagramLimit || line.size() > kDatagramLimit - prefix_.size()) return;
             const auto capacity = kQueueLimit - (emergencyStop_ ? 1 : 0);
             if (queue_.size() >= capacity) {
                 const auto ordinary = std::find_if(queue_.begin(), queue_.end(), [](const Queued& queued) {
@@ -138,6 +143,7 @@ public:
         wake_.notify_one();
     }
 
+public:
     // One worker pass: the heartbeat when it is due, then every queued line as
     // its own datagram. Lines that waited longer than kStale are dropped, except stops.
     void pump() noexcept {
@@ -164,7 +170,7 @@ public:
                     }
                 }
                 if (emergency) {
-                    writeSafely(stopAll_);
+                    if (!stopAll_.empty()) writeSafely(stopAll_);
                 } else if (next) {
                     datagram_.assign(prefix_);
                     datagram_ += next->line;
@@ -229,7 +235,7 @@ private:
         lock.unlock();
         // Shutdown has discarded queued work. This is the final worker write,
         // and the destructor joins it before releasing the socket or transport.
-        if (stopAll_.size() <= kDatagramLimit) writeSafely(stopAll_);
+        if (!stopAll_.empty() && stopAll_.size() <= kDatagramLimit) writeSafely(stopAll_);
     }
 
     std::string prefix_;
@@ -247,6 +253,45 @@ private:
     bool stopping_ = false;
     bool emergencyStop_ = false;
     std::thread worker_;
+};
+
+// Same transport, with a game-state reset instead of a stimulus stop.
+class SignalSender final : private StimSender {
+public:
+    using StimSender::Clock;
+    using StimSender::Write;
+    using StimSender::Now;
+    using StimSender::start;
+    using StimSender::pump;
+
+    SignalSender(std::string slug, const std::vector<std::string>& declarations,
+                 std::string resetValues, Write write = {}, Now now = Clock::now)
+        : StimSender(std::move(slug), declarations, std::move(write), std::move(now)) {
+        stopAll_.clear();
+        if (valid(resetValues) && prefix_.size() + resetValues.size() <= kDatagramLimit)
+            stopAll_ = prefix_ + resetValues;
+    }
+
+    void send(std::string_view payload) noexcept {
+        if (valid(payload)) enqueue(payload, false);
+    }
+
+    // Discard pending events from the previous session before any new samples.
+    void reset() noexcept {
+        try {
+            std::lock_guard lock(mutex_);
+            queue_.clear();
+            emergencyStop_ = !stopAll_.empty();
+            wake_.notify_one();
+        } catch (...) {
+            // Never unwind through a game callback.
+        }
+    }
+
+private:
+    static bool valid(std::string_view payload) {
+        return !payload.empty() && payload.find_first_of("\r@~") == std::string_view::npos;
+    }
 };
 
 }  // namespace fag

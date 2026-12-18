@@ -1,5 +1,4 @@
-// The game side (PLAN.md 4 and 10): turns Skyrim's events into facts for Rules.
-// It decides nothing about intensity, timing or lines.
+// Turns Skyrim's events into facts for Rules.
 #include "Rules.hpp"
 #include "HitDataMatch.hpp"
 #include "OptionalMods.hpp"
@@ -12,7 +11,7 @@
 namespace {
 
     using sexmods::Ms;
-    using sexmods::Pain;
+    using sexmods::DamageType;
 
     Ms NowMs() {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -24,7 +23,7 @@ namespace {
     // so every use of the rules holds this lock.
     std::mutex g_lock;
     std::condition_variable g_wake;
-    sexmods::Rules g_rules{NowMs, sexmods::Send};
+    sexmods::Rules g_rules{NowMs, sexmods::Send, sexmods::ResetSender};
     sexmods::HitDataMatch g_hitData;
 
     template <class F>
@@ -37,12 +36,12 @@ namespace {
                 g_rules.reset();
             }
         } catch (...) {
-            sexmods::Send("~stop");
+            sexmods::ResetSender();
         }
         g_wake.notify_one();
     }
 
-    // Flushes merged hits and stream stops when they fall due. The 100 ms task is too coarse for that.
+    // Flushes merged hits and expired state when they fall due. The 100 ms task is too coarse for that.
     void DeadlineWorker() {
         std::unique_lock lock(g_lock);
         for (;;) {
@@ -74,45 +73,44 @@ namespace {
         return attacker;
     }
 
-    Pain ElementOf(const RE::EffectSetting* effect) {
+    DamageType ElementOf(const RE::EffectSetting* effect) {
         if (!effect || !effect->data.flags.any(RE::EffectSetting::EffectSettingData::Flag::kHostile)) {
-            return Pain::Generic;
+            return DamageType::Generic;
         }
         switch (effect->data.resistVariable) {
-            case RE::ActorValue::kResistFire: return Pain::Burn;
-            case RE::ActorValue::kResistFrost: return Pain::Frost;
-            case RE::ActorValue::kResistShock: return Pain::Shock;
-            case RE::ActorValue::kPoisonResist: return Pain::Poison;
-            default: return Pain::Generic;
+            case RE::ActorValue::kResistFire: return DamageType::Burn;
+            case RE::ActorValue::kResistFrost: return DamageType::Frost;
+            case RE::ActorValue::kResistShock: return DamageType::Shock;
+            case RE::ActorValue::kPoisonResist: return DamageType::Poison;
+            default: return DamageType::Generic;
         }
     }
 
-    // PLAN.md 5.2.
-    Pain PainOf(const RE::HitData& hit, RE::Actor* aggressor) {
+    DamageType DamageTypeOf(const RE::HitData& hit, RE::Actor* aggressor) {
         using Flag = RE::HitData::Flag;
-        if (hit.flags.any(Flag::kExplosion)) return Pain::Explosion;
-        if (hit.flags.any(Flag::kBash)) return Pain::Blunt;
+        if (hit.flags.any(Flag::kExplosion)) return DamageType::Explosion;
+        if (hit.flags.any(Flag::kBash)) return DamageType::Blunt;
         const auto* weapon = hit.weapon;
         if (!weapon || weapon->IsHandToHandMelee()) {
-            if (!aggressor) return Pain::Generic;
-            return aggressor->HasKeywordString("ActorTypeNPC") ? Pain::Blunt : Pain::Bite;
+            if (!aggressor) return DamageType::Generic;
+            return aggressor->HasKeywordString("ActorTypeNPC") ? DamageType::Blunt : DamageType::Bite;
         }
         switch (weapon->GetWeaponType()) {
             case RE::WEAPON_TYPE::kOneHandSword:
             case RE::WEAPON_TYPE::kOneHandAxe:
             case RE::WEAPON_TYPE::kTwoHandSword:
-                return Pain::Slash;
+                return DamageType::Slash;
             case RE::WEAPON_TYPE::kOneHandDagger:
-                return Pain::Pierce;
+                return DamageType::Pierce;
             case RE::WEAPON_TYPE::kOneHandMace:
-                return Pain::Blunt;
+                return DamageType::Blunt;
             case RE::WEAPON_TYPE::kTwoHandAxe:  // battleaxes and warhammers share it
-                return weapon->HasKeywordString("WeapTypeWarhammer") ? Pain::Blunt : Pain::Slash;
+                return weapon->HasKeywordString("WeapTypeWarhammer") ? DamageType::Blunt : DamageType::Slash;
             case RE::WEAPON_TYPE::kBow:
             case RE::WEAPON_TYPE::kCrossbow:
-                return Pain::Whip;
+                return DamageType::Arrow;
             default:
-                return Pain::Generic;
+                return DamageType::Generic;
         }
     }
 
@@ -165,7 +163,7 @@ namespace {
                 }
                 using Flag = RE::HitData::Flag;
                 damage.physical = sexmods::Physical{
-                    PainOf(*hit, aggressor.get()), IsLowHit(player, hit->hitPosition),
+                    DamageTypeOf(*hit, aggressor.get()), IsLowHit(player, hit->hitPosition),
                     hit->flags.any(Flag::kCritical, Flag::kSneakAttack, Flag::kPowerAttack)};
             }
             SKSE::log::debug("health -{:.2f} of {:.0f}, last hit {:.2f}, physical {}, attacker {}", damage.amount,
@@ -228,7 +226,9 @@ namespace {
             if (effect->data.archetype == RE::EffectSetting::Archetype::kValueModifier &&
                 effect->data.primaryAV == RE::ActorValue::kHealth &&
                 effect->data.flags.none(Flag::kHostile, Flag::kDetrimental)) {
-                Fact([](sexmods::Rules& rules) { rules.healed(); });
+                Fact([&](sexmods::Rules& rules) {
+                    rules.healed(event->magicEffect, event->caster ? event->caster->GetFormID() : 0);
+                });
             }
             return Control::kContinue;
         }
@@ -253,8 +253,8 @@ namespace {
         }
 
     private:
-        static void Magic(Pain element, RE::TESObjectREFR* caster) {
-            if (element == Pain::Generic) return;
+        static void Magic(DamageType element, RE::TESObjectREFR* caster) {
+            if (element == DamageType::Generic) return;
             Fact([&](sexmods::Rules& rules) { rules.magic(element, AttackerOf(caster)); });
         }
     };

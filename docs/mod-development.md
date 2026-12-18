@@ -25,52 +25,17 @@ Send UTF-8 over UDP, WebSocket or HTTP POST to `127.0.0.1:42425`. Start each mes
 | Health changes | `hp=350` |
 | The player dies | `!death` once |
 
-## Direct responses (optional)
+## Choosing signals
 
-**Single hit** for 0.3 seconds
+Send game values and events. Keep profiles, device settings and effect cooldowns in Fuck Any Game. If a single update contains several identical events, send their count as the magnitude, e.g. `!death=3`.
 
-```text
-@game elden-ring
-~pain.slash location=arms intensity=40 duration=0.3
-```
-
-**Start or update** `scene`. Resend before the 5-second timeout.
-
-```text
-@game elden-ring
-~pleasure.thrust#scene intensity=30 hz=1 ttl=5
-```
-
-**Stop** `scene`. Use `~stop` instead of the second line to stop all responses for this game.
-
-```text
-@game elden-ring
-~pleasure.thrust#scene duration=stop
-```
-
-<details>
-<summary>Response fields and limits</summary>
-
-| Field | Values |
-| --- | --- |
-| `intensity` | 0 to 100, required to start |
-| `duration` | `start`, `stop` or seconds. Pain 0.1 to 5 seconds, pleasure up to 30. |
-| `ttl` | Stream timeout in seconds. Pain 0.5 to 2, pleasure 1 to 60. |
-| `hz` | 0.05 to 8 |
-| `pain` | slash, pierce, blunt, crush, whip, bite, burn, frost, shock, poison, explosion |
-| `pleasure` | touch, stroke, thrust, vibrate, lick, suck, grind |
-| `location` | body, head, mouth, neck, chest, nipples, belly, back, arms, hands, groin, genitals, anus, butt, legs, feet, all |
-
-- Messages up to 4 KB. The feed expires after 5 seconds of silence.
-- Per game, 64 variables, 64 event names and 32 streams.
-- Up to 200 response lines per second, excluding stops.
-- Requests with an `Origin` header can only send variables and events.
-
-</details>
+- Limit messages to 4 KB, with up to 64 variables and 64 event names per game. FAG accepts one event per name every 100 ms.
+- Repeat declarations every two seconds. The feed expires after five seconds of silence.
+- In C++, use `fag::SignalSender` with declarations and reset values for when the game stops.
 
 ## Package the mod
 
-1. Adapt `mod.json` for [signals](../mods/deadlock/mod.json) or [direct responses](../mods/cyberpunk-2077/mod.json).
+1. Adapt `mod.json` for [events](../mods/deadlock/mod.json) or [variables and events](../mods/cyberpunk-2077/mod.json).
 2. Zip the declared files with `mod.json` at the root. Rename the ZIP to `.anymod`.
 3. **Library → Import** registers signals. **Install** copies files into the game folder.
 

@@ -1,10 +1,9 @@
-"""Build and test the Windows plugin, then package the mod and eight profiles."""
+"""Build and test the Windows plugin, then package it as .anymod and ZIP."""
 
 import hashlib
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -54,7 +53,6 @@ def main():
         f"-DRUMBLE_LIB:FILEPATH={rumble / 'release/fag_vodka_rumble.lib'}")
     run("cmake", "--build", build, "--config", "Release", "--parallel")
     run("ctest", "--test-dir", build, "-C", "Release", "--output-on-failure")
-    run(sys.executable, "-B", "profiles/test_profiles.py")
 
     DIST.mkdir(exist_ok=True)
     manifest = json.loads((HERE / "mod.json").read_bytes())
@@ -70,7 +68,6 @@ def main():
     (DIST / f"{manifest['name']}.anymod").write_bytes(package.read_bytes())
     native = {f"{item['to']}/{item['path']}": binaries[item["path"]] for item in manifest["files"]}
     write_archive(DIST / f"{release}.zip", {**native, **license_files})
-    run(sys.executable, "-B", "profiles/profiles.py", "--bundles", DIST / "profiles")
     print(DIST)
 
 
