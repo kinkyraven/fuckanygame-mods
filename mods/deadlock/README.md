@@ -1,7 +1,7 @@
 # FEG Deadlock
 
-Experimental Windows integration. Valve has not confirmed this use is permitted.
-Avoid competitive play. The VPK changes a HUD layout, so ban risk remains.
+The VPK adds a HUD script that writes events to Deadlock's console log.
+The Windows companion reads that log and forwards the events to FEG.
 
 ## Install
 
