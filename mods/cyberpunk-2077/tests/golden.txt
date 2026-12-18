@@ -1,0 +1,46 @@
+@game cyberpunk-2077
+@tag groin_hit Groin and butt hits
+@tag boosts Healing and boosts
+@tag head_hit Head hits
+@tag chest_hit Chest hits
+@tag belly_hit Belly hits
+@tag back_hit Back hits
+@tag arms_hit Arm hits
+@tag hands_hit Hand hits
+@tag legs_hit Leg hits
+~pain.pierce location=body intensity=84 duration=0.24
+~pain.slash location=body intensity=84 duration=0.24
+~pain.blunt location=body intensity=84 duration=0.24
+~pain.whip location=body intensity=84 duration=0.24
+~pain.burn location=body intensity=84 duration=0.24
+~pain.shock location=body intensity=84 duration=0.24
+~pain.poison location=body intensity=84 duration=0.24
+~pain.explosion location=body intensity=84 duration=0.24
+~pain.crush location=body intensity=84 duration=0.24
+~pain.pierce location=body toward=genitals intensity=84 duration=0.24 label=Maelstrom Ganger
+~pain.slash location=anus intensity=90 duration=0.38 tags=groin_hit label=Tyger Claws Thug (butt)
+~pain.pierce location=genitals intensity=84 duration=0.24 tags=groin_hit label=Enemy (groin)
+~pleasure.stroke#pleasure location=body intensity=28 hz=0.92 ttl=1
+~stop
+~pain.burn#dot-burn location=body intensity=40 ttl=1 label=Burning
+~pain.shock#dot-shock location=body intensity=40 ttl=1 label=Electrocuted
+~pain.poison#dot-poison location=body intensity=40 ttl=1 label=Poisoned
+~pain.slash#dot-bleed location=body intensity=40 ttl=1 label=Bleeding
+~pain.burn#dot-burn duration=stop
+~pain.shock#dot-shock duration=stop
+~pain.poison#dot-poison duration=stop
+~pain.slash#dot-bleed duration=stop
+~pain.pierce location=body intensity=60 duration=0.8 tags=boosts label=Healing
+~pain.pierce location=body intensity=50 duration=0.6 tags=boosts label=Booster
+~pain.shock location=body intensity=70 duration=1 tags=boosts label=Sandevistan
+~pain.shock location=body intensity=70 duration=1 tags=boosts label=Berserk
+~pain.shock location=body intensity=100 duration=1.5 tags=boosts label=Second Heart
+~pleasure.stroke#pleasure location=body intensity=15 hz=0.73 ttl=1
+~pain.pierce location=head intensity=84 duration=0.24 tags=head_hit
+~pain.pierce location=chest intensity=84 duration=0.24 tags=chest_hit
+~pain.pierce location=belly intensity=84 duration=0.24 tags=belly_hit
+~pain.pierce location=arms intensity=84 duration=0.24 tags=arms_hit
+~pain.pierce location=hands intensity=84 duration=0.24 tags=hands_hit
+~pain.pierce location=legs intensity=84 duration=0.24 tags=legs_hit
+~pain.slash location=back toward=anus intensity=84 duration=0.24 tags=back_hit
+~pleasure.stroke#pleasure duration=stop

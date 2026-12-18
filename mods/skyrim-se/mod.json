@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "name": "SexMods for Skyrim",
+  "game": "the-elder-scrolls-v-skyrim-special-edition",
+  "version": "0.1.1",
+  "author": "KinkyRaven",
+  "framework": "skse",
+  "stimuli": true,
+  "tags": [
+    { "name": "groin_hit", "label": "Groin and butt hits" },
+    { "name": "heavy_hit", "label": "Heavy hits" },
+    { "name": "healing", "label": "Healing", "play": "off" },
+    { "name": "sexlab", "label": "SexLab" },
+    { "name": "devious_devices", "label": "Devious Devices" }
+  ],
+  "files": [
+    { "path": "SexMods.dll", "to": "Data/SKSE/Plugins" },
+    { "path": "LICENSE", "to": "Data/SKSE/Plugins/SexMods" },
+    { "path": "THIRD-PARTY-NOTICES.txt", "to": "Data/SKSE/Plugins/SexMods" }
+  ],
+  "find": { "steam": 489830, "exe": "SkyrimSE.exe" },
+  "requires": [
+    {
+      "name": "SKSE",
+      "url": "https://skse.silverlock.org/",
+      "files": [
+        { "gameVersion": "1.5.97", "path": "skse64_1_5_97.dll" },
+        { "gameVersion": "1.6.1170", "path": "skse64_1_6_1170.dll" },
+        { "gameVersion": "1.7.104", "path": "skse64_1_7_104.dll" }
+      ]
+    },
+    {
+      "name": "Address Library",
+      "url": "https://www.nexusmods.com/skyrimspecialedition/mods/32444",
+      "files": [
+        { "gameVersion": "1.5.97", "path": "Data/SKSE/Plugins/version-1-5-97-0.bin" },
+        { "gameVersion": "1.6.1170", "path": "Data/SKSE/Plugins/versionlib-1-6-1170-0.bin" },
+        { "gameVersion": "1.7.104", "path": "Data/SKSE/Plugins/versionlib-1-7-104-0.bin" }
+      ]
+    }
+  ],
+  "conflicts": [{ "name": "SkyrimOpenshock", "path": "Data/SKSE/Plugins/SkyrimOpenshock.dll" }]
+}

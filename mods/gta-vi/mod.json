@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "name": "fuckanygame-GTAVIBootleg",
+  "game": "grand-theft-auto-vi",
+  "version": "0.1.0",
+  "author": "KinkyRaven",
+  "framework": "VISE",
+  "stimuli": false,
+  "variables": [
+    { "name": "active", "min": 0, "max": 1 },
+    { "name": "health", "min": 0, "max": 100 },
+    { "name": "dead", "min": 0, "max": 1 },
+    { "name": "wanted", "min": 0, "max": 6 },
+    { "name": "crime_active", "min": 0, "max": 1 },
+    { "name": "witnesses_active", "min": 0, "max": 1 },
+    { "name": "police_incident", "min": 0, "max": 1 },
+    { "name": "armour", "min": 0, "max": 600 },
+    { "name": "speed_kmh", "min": 0, "max": 400 },
+    { "name": "in_vehicle", "min": 0, "max": 1 },
+    { "name": "vehicle_health", "min": 0, "max": 100 },
+    { "name": "engine_health", "min": 0, "max": 100 },
+    { "name": "time_minutes", "min": 0, "max": 1439 },
+    { "name": "night", "min": 0, "max": 1 },
+    { "name": "waypoint", "min": 0, "max": 1 },
+    { "name": "radio", "min": 0, "max": 1 },
+    { "name": "shooting", "min": 0, "max": 1 },
+    { "name": "being_arrested", "min": 0, "max": 1 },
+    { "name": "sprinting", "min": 0, "max": 1 },
+    { "name": "jumping", "min": 0, "max": 1 },
+    { "name": "falling", "min": 0, "max": 1 },
+    { "name": "ragdoll", "min": 0, "max": 1 },
+    { "name": "swimming", "min": 0, "max": 1 },
+    { "name": "underwater", "min": 0, "max": 1 },
+    { "name": "on_fire", "min": 0, "max": 1 },
+    { "name": "camera_shake", "min": 0, "max": 1 },
+    { "name": "rumble_ready", "min": 0, "max": 1 },
+    { "name": "rumble", "min": 0, "max": 100 },
+    { "name": "rumble_heavy", "min": 0, "max": 100 },
+    { "name": "rumble_light", "min": 0, "max": 100 }
+  ],
+  "events": [
+    { "name": "damage" },
+    { "name": "armour_hit" },
+    { "name": "healed" },
+    { "name": "crime_committed" },
+    { "name": "crime_witnessed" },
+    { "name": "cops_called" },
+    { "name": "crime_reported" },
+    { "name": "wanted_up" },
+    { "name": "wanted_down" },
+    { "name": "wanted_cleared" },
+    { "name": "death" },
+    { "name": "wasted" },
+    { "name": "busted" },
+    { "name": "jump" },
+    { "name": "ragdoll_started" },
+    { "name": "respawn" },
+    { "name": "vehicle_enter" },
+    { "name": "vehicle_exit" },
+    { "name": "vehicle_damage" },
+    { "name": "shooting_started" },
+    { "name": "shooting_stopped" },
+    { "name": "rumble_started" },
+    { "name": "rumble_stopped" }
+  ],
+  "files": [
+    { "path": "fuckanygame-GTAVIBootleg.dll", "to": "mods" },
+    { "path": "fuckanygame-GTAVIBootleg.asi", "to": "plugins" }
+  ],
+  "find": { "exe": "vodka.exe" },
+  "requires": [
+    {
+      "name": "VISE 0.6.2",
+      "url": "https://github.com/letilav0/VISE/releases/tag/v0.6.2",
+      "files": [{ "path": "vise_core.dll" }]
+    },
+    {
+      "name": "VISE loader",
+      "url": "https://github.com/letilav0/VISE/releases/tag/v0.6.2",
+      "files": [{ "path": "xinput1_4.dll" }]
+    }
+  ]
+}

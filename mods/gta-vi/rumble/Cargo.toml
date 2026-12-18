@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "fag_vodka_rumble"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+vigem-client = { version = "=0.1.4", features = ["unstable_xtarget_notification"] }

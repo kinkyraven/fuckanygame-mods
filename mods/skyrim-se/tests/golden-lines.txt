@@ -1,0 +1,42 @@
+@game the-elder-scrolls-v-skyrim-special-edition
+@tag groin_hit Groin and butt hits
+@tag heavy_hit Heavy hits
+@tag healing play=off Healing
+@tag sexlab SexLab
+@tag devious_devices Devious Devices
+~pain.slash location=body toward=genitals intensity=84 duration=0.24 label=Bandit Chief
+~pain.blunt location=body toward=anus intensity=90 duration=0.38 tags=heavy_hit label=Draugr Deathlord
+~pain.blunt location=genitals intensity=84 duration=0.24 tags=groin_hit,heavy_hit label=Draugr (groin)
+~pain.whip location=body toward=anus intensity=81 duration=0.15 label=Bandit Archer
+~pain.whip location=anus intensity=81 duration=0.15 tags=groin_hit label=Bandit Archer (butt)
+~pain.burn location=body toward=genitals intensity=80 duration=0.16 label=Fire Mage
+~pain.burn#dot-burn location=body toward=genitals intensity=40 ttl=1 label=Alduin
+~pain.burn#dot-burn duration=stop
+~pain.explosion location=body intensity=90 duration=0.38 label=Fire Rune
+~pain.crush location=body intensity=84 duration=0.24 label=Fall
+~pain location=body intensity=80 duration=0.16 label=Drowning
+~pleasure.stroke#pleasure location=body intensity=45 hz=1.18 ttl=1
+~pleasure.stroke#pleasure duration=stop
+~pleasure.thrust location=body intensity=50 duration=0.4 label=Jump
+~pain.pierce location=body intensity=60 duration=0.8 tags=healing label=Healing
+~stop
+~pain.pierce location=body toward=genitals intensity=84 duration=0.24 label=Bandit Thug
+~pain.bite location=body toward=anus intensity=84 duration=0.24 label=Wolf
+~pain.frost location=body toward=genitals intensity=84 duration=0.24 label=Frost Troll
+~pain.frost#dot-frost location=body toward=genitals intensity=40 ttl=1 label=Frost Troll
+~pain.frost#dot-frost duration=stop
+~pain.shock location=body toward=genitals intensity=84 duration=0.24 label=Storm Mage
+~pain.shock#dot-shock location=body toward=genitals intensity=40 ttl=1 label=Storm Mage
+~pain.shock#dot-shock duration=stop
+~pain.poison location=body toward=genitals intensity=84 duration=0.24 label=Frostbite Spider
+~pain.poison#dot-poison location=body toward=genitals intensity=40 ttl=1 label=Frostbite Spider
+~pain.poison#dot-poison duration=stop
+~pleasure.thrust#sexlab location=body intensity=25 hz=0.5 ttl=1 tags=sexlab label=SexLab
+~pleasure.thrust#sexlab location=body intensity=63 hz=1.25 ttl=1 tags=sexlab label=SexLab
+~pleasure.vibrate#devious_devices location=body intensity=50 ttl=1 tags=devious_devices label=Device vibration
+~pleasure.thrust#sexlab location=body intensity=100 hz=2 ttl=1 tags=sexlab label=SexLab
+~pleasure.vibrate#devious_devices location=body intensity=50 ttl=1 tags=devious_devices label=Device vibration
+~pleasure.thrust#sexlab duration=stop
+~pleasure.thrust#sexlab location=body intensity=25 hz=0.5 ttl=1 tags=sexlab label=SexLab
+~pleasure.thrust#sexlab duration=stop
+~pleasure.vibrate#devious_devices duration=stop

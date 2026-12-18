@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "FEG Deadlock",
+  "game": "deadlock",
+  "version": "dev",
+  "author": "KinkyRaven",
+  "framework": "Lovelock",
+  "stimuli": false,
+  "events": [
+    { "name": "death" },
+    { "name": "kill" },
+    { "name": "assist" },
+    { "name": "ability_used" },
+    { "name": "cooldown_ready" }
+  ],
+  "links": [{ "kind": "other", "url": "https://gamebanana.com/mods/710227" }]
+}
