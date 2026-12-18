@@ -64,10 +64,8 @@ private:
             while (!closing_) {
                 try { rules_.poll(); }
                 catch (...) { rules_.reset(); sender_.reset(); }
-                if (const auto next = rules_.nextDeadline()) {
-                    const auto wait = std::chrono::milliseconds(std::max<sexmods::Ms>(0, *next - nowMs()));
-                    wake_.wait_for(lock, wait);
-                } else wake_.wait(lock);
+                const auto wait = std::chrono::milliseconds(std::max<sexmods::Ms>(0, rules_.nextDeadline() - nowMs()));
+                wake_.wait_for(lock, wait);
             }
         } catch (...) { sender_.reset(); }
     }

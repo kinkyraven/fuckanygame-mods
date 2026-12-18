@@ -66,7 +66,7 @@ std::string cleanLabel(std::string_view raw, std::size_t max) {
 
 std::vector<std::string> declarations() {
     std::vector<std::string> lines{
-        "@var active 0 1", "@var speed 0 7.5", "@var in_combat 0 1", "@var burning 0 1",
+        "@var active 0 1", "@var speed 0 15", "@var in_combat 0 1", "@var burning 0 1",
         "@var electrocuted 0 1", "@var poisoned 0 1", "@var bleeding 0 1",
         "@event shot", "@event kill", "@event damage_dealt", "@event critical_hit", "@event hit"};
     for (const auto name : kDamageNames) lines.push_back(std::format("@event {}_hit", name));
@@ -86,15 +86,15 @@ std::string statePayload(const State& state) {
 Rules::Rules(Clock now, Send send, Reset reset, bool calibrated)
     : now_(std::move(now)), send_(std::move(send)), reset_(std::move(reset)), lowHitsCalibrated_(calibrated) {}
 
-std::optional<Ms> Rules::nextDeadline() const {
-    if (!lastFrame_) return std::nullopt;
-    const Ms timeout = std::min(*lastFrame_ + tune::kGameWatchdogMs, stateExpires_);
+Ms Rules::nextDeadline() const {
+    if (!lastFrame_) return stateDeadline_;
+    const Ms timeout = std::min(*lastFrame_ + tune::kGameWatchdogMs, stateDeadline_);
     return pending_ ? std::min(timeout, pending_->first + tune::kMergeMs) : timeout;
 }
 
 void Rules::poll() {
     const Ms now = now_();
-    if (lastFrame_ && (now - *lastFrame_ >= tune::kGameWatchdogMs || now >= stateExpires_)) {
+    if (now >= stateDeadline_ || (lastFrame_ && now - *lastFrame_ >= tune::kGameWatchdogMs)) {
         reset();
         return;
     }
@@ -117,7 +117,7 @@ void Rules::state(const State& state) {
     }
     poll();
     lastFrame_ = now_();
-    stateExpires_ = *lastFrame_ + tune::kStateTimeoutMs;
+    stateDeadline_ = *lastFrame_ + tune::kStateTimeoutMs;
     send_(statePayload(state));
 }
 
@@ -184,7 +184,10 @@ void Rules::boost(Boost key) {
 }
 
 void Rules::reset() {
-    if (!lastFrame_) return;
+    // UDP may lose the transition. Repeat neutral state while the SDK keeps the feed connected.
+    const Ms now = now_();
+    if (!lastFrame_ && now < stateDeadline_) return;
+    stateDeadline_ = now + tune::kStateTimeoutMs;
     lastFrame_.reset();
     pending_.reset();
     lastBoost_ = {};

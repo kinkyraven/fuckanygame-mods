@@ -67,7 +67,7 @@ public:
     void killed();
     void reset();
     void poll();
-    std::optional<Ms> nextDeadline() const;
+    Ms nextDeadline() const;
 
 private:
     struct Pending {
@@ -83,7 +83,7 @@ private:
     Reset reset_;
     bool lowHitsCalibrated_;
     std::optional<Ms> lastFrame_;
-    Ms stateExpires_ = 0;
+    Ms stateDeadline_ = now_() + tune::kStateTimeoutMs;
     std::optional<Pending> pending_;
     std::array<std::optional<Ms>, 5> lastBoost_{};
 };

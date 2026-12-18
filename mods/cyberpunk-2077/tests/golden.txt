@@ -1,6 +1,6 @@
 @game cyberpunk-2077
 @var active 0 1
-@var speed 0 7.5
+@var speed 0 15
 @var in_combat 0 1
 @var burning 0 1
 @var electrocuted 0 1

@@ -4,7 +4,11 @@
 2. [Build the mod](#build) and import the `.anymod` from `dist` in Fuck Any Game under **Library → Import**.
 3. Install the mod and configure responses and cooldowns in your Cyberpunk profile.
 
-The mod reports movement, combat, hits, status effects and boosts. Damage is a fraction of the affected character's maximum health. Low-hit detection is off. In-game testing is pending.
+The mod reports movement, combat, hits, status effects and boosts. Damage is a fraction of the affected character's maximum health. Low-hit detection is off.
+
+FAG accepts one event per name every 100 ms. Pausing sends zeroes for all variables, so rules that track changes can fire on pause or resume.
+
+In-game testing is pending.
 
 ## Build
 

@@ -32,7 +32,7 @@ void pellet_grouping() {
     r.hit(Damage::Pierce, 7, -1, BodyPart::Legs);
     r.at(2); r.hit(Damage::Slash, 10, 1, BodyPart::Chest);
     r.at(7); r.hit(Damage::Blunt, 5);
-    CHECK_EQ(*r.rules.nextDeadline(), 8);
+    CHECK_EQ(r.rules.nextDeadline(), 8);
     CHECK(r.packets.empty());
     r.at(8);
     CHECK_EQ(r.last(), "!hit=0.22\n!slash_hit=0.22\n!rear_hit=0.22\n!back_hit=0.22");
@@ -42,7 +42,7 @@ void pellet_grouping() {
     CHECK_EQ(r.packets.size(), 3u);
     CHECK_EQ(r.packets[1], "!hit=0.02\n!pierce_hit=0.02");
     CHECK_EQ(r.last(), "!hit=0.2\n!blunt_hit=0.2");
-    CHECK_EQ(*r.rules.nextDeadline(), 250);
+    CHECK_EQ(r.rules.nextDeadline(), 250);
 }
 
 void invalid_hits() {
@@ -136,7 +136,7 @@ void inactive_watchdog() {
         else r.at(250);
         CHECK_EQ(r.last(), statePayload({}));
         CHECK_EQ(r.packets.size(), 3u);
-        CHECK(!r.rules.nextDeadline());
+        CHECK_EQ(r.rules.nextDeadline(), r.time + tune::kStateTimeoutMs);
         r.rules.frame(false); r.rules.frame(true);
         r.hit(); r.rules.shot(); r.rules.killed(); r.rules.boost(Boost::Heal); r.rules.dealt(1, true);
         r.at(260);
@@ -149,6 +149,24 @@ void inactive_watchdog() {
     }
 }
 
+void lost_reset() {
+    Rig r;
+    r.rules.state({true, 9.5f, true, 15});
+    r.rules.frame(false);
+    r.packets.pop_back(); // Drop the first UDP reset.
+    r.at(999);
+    CHECK_EQ(r.packets.size(), 1u);
+    r.at(1000);
+    CHECK_EQ(r.last(), statePayload({}));
+    r.at(2000);
+    CHECK_EQ(r.packets.size(), 3u);
+    CHECK_EQ(r.last(), statePayload({}));
+    r.at(2900);
+    r.rules.state({true, 3.5f});
+    r.at(3000);
+    CHECK_EQ(r.last(), statePayload({true, 3.5f}));
+}
+
 void stale_state() {
     Rig r;
     r.rules.state({true, 3.5f, true, 15});
@@ -156,7 +174,7 @@ void stale_state() {
         r.time = i * 200;
         r.rules.frame(true);
     }
-    CHECK_EQ(*r.rules.nextDeadline(), 1000);
+    CHECK_EQ(r.rules.nextDeadline(), 1000);
     r.at(1000);
     CHECK_EQ(r.last(), statePayload({}));
     r.rules.frame(true);
@@ -209,6 +227,6 @@ void golden() {
 int main() {
     RUN(pellet_grouping); RUN(invalid_hits); RUN(facing_and_calibration);
     RUN(movement_and_status); RUN(combat_events); RUN(boost_dedupe);
-    RUN(inactive_watchdog); RUN(stale_state); RUN(labels_and_types); RUN(golden);
+    RUN(inactive_watchdog); RUN(lost_reset); RUN(stale_state); RUN(labels_and_types); RUN(golden);
     return check::report("cyberpunk_rules");
 }
