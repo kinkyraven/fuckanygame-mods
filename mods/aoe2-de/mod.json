@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "game": "age-of-empires-ii-definitive-edition",
+  "name": "FEG AoE2 DE",
+  "version": "0.1.0",
+  "author": "KinkyRaven",
+  "framework": "Windows companion",
+  "stimuli": false,
+  "variables": [
+    { "name": "active", "min": 0, "max": 1 },
+    { "name": "pace", "min": 0, "max": 100 }
+  ],
+  "events": [
+    { "name": "order" },
+    { "name": "gather" },
+    { "name": "build" },
+    { "name": "villager" },
+    { "name": "train" },
+    { "name": "market" },
+    { "name": "research" },
+    { "name": "advance" },
+    { "name": "attack" },
+    { "name": "unit_death" }
+  ]
+}

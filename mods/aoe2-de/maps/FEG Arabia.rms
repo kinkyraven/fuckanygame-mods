@@ -1,0 +1,2 @@
+#includeXS FegLosses.xs
+#include_drs Arabia.rms
