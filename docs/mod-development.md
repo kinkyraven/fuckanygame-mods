@@ -1,6 +1,6 @@
 # Mod development
 
-[Get mods](../README.md) · [C++ SDK](../sdk/cpp) · [Example manifest](../mods/cyberpunk-2077/mod.json)
+[Get mods](../README.md), [C++ SDK](../sdk/cpp), [Example manifest](../mods/cyberpunk-2077/mod.json)
 
 Send UTF-8 to `127.0.0.1:42425` over UDP, WebSocket or HTTP POST. Start every message with the game's catalog slug. Check **Game mod → Connect** for incoming signals.
 

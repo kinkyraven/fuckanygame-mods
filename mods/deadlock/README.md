@@ -14,12 +14,12 @@
 
 ## Build
 
-Windows · Rust · cargo-about · Node.js · Python
+Windows, Rust, cargo-about, Node.js, Python
 
 ```powershell
 python mods/deadlock/package.py
 ```
 
-**Output** · `mods/deadlock/dist/feg-deadlock.zip`
+**Output** `mods/deadlock/dist/feg-deadlock.zip`
 
-[MIT](LICENSE) · Third-party notices in the ZIP
+[MIT](LICENSE). Third-party notices are in the ZIP.

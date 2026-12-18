@@ -4,7 +4,7 @@
 
 ## Build
 
-VS 2022 C++ · Rust MSVC · CMake 3.24+ · Python 3.11+
+VS 2022 C++, Rust MSVC, CMake 3.24+, Python 3.11+
 
 ```powershell
 python -B mods/gta-vi/package.py
@@ -19,4 +19,4 @@ python -B mods/gta-vi/package.py
 
 **Health** increases speed as health drops. **Wanted** adds a boost for new stars. OpenShock and Beautiful Estim start off. Review assignments and limits before **Start**.
 
-[Signals](mod.json) · [MIT](LICENSE) · [Rumble notices](rumble/THIRD-PARTY.txt)
+[Signals](mod.json), [MIT](LICENSE), [Rumble notices](rumble/THIRD-PARTY.txt)
