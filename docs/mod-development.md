@@ -1,60 +1,77 @@
-# Mod development
+# Send game signals to Fuck Any Game
 
-[Get mods](../README.md), [C++ SDK](../sdk/cpp), [Example manifest](../mods/cyberpunk-2077/mod.json)
+Stop playback. In your game profile, open **Game mod → Connect**.
+Replace `elden-ring` with your game's catalog slug, then run this in PowerShell.
 
-Send UTF-8 to `127.0.0.1:42425` over UDP, WebSocket or HTTP POST. Start every message with the game's catalog slug. Check **Game mod → Connect** for incoming signals.
-
-## Variables and events
-
-```text
+```powershell
+$message = @'
 @game elden-ring
 @var hp 0 1000
 @event death
 hp=420
-!death
+'@
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:42425/ -Body $message
 ```
 
-Repeat declarations every two seconds. Send values on change and events once. An optional magnitude like `!hit=0.8` scales the response.
+Check that **Connect** shows `hp` at `420`.
 
-- Slugs use `[a-z0-9-]` up to 64 characters. Signal names use `[a-z0-9_.]` up to 48.
-- Each message supports 4 KB. Each game supports 64 variables and 64 events.
-- Five seconds of silence clears the feed.
+## Send updates
 
-## Mod responses
+Send UTF-8 over UDP, WebSocket or HTTP POST to `127.0.0.1:42425`. Start each message with `@game <slug>`.
+
+| When | What to send |
+| --- | --- |
+| Every 2 seconds | Repeat the three `@` lines to keep the feed connected. |
+| Health changes | `hp=350` |
+| The player dies | `!death` once |
+
+## Direct responses (optional)
+
+**Single hit** for 0.3 seconds
 
 ```text
 @game elden-ring
-@tag crit Critical hit
-~pain.slash location=arms intensity=62 duration=0.3 tags=crit
-~pleasure.thrust#scene intensity=45 hz=1 ttl=5
-~pleasure.thrust#scene duration=stop
-~stop
+~pain.slash location=arms intensity=40 duration=0.3
 ```
 
-Each line above demonstrates a separate action. A numeric duration without a key plays once. Reuse a key to update a stream. Send the full line before its timeout. Heartbeats alone won't refresh it. `~stop` clears all responses for this game.
+**Start or update** `scene`. Resend before the 5-second timeout.
+
+```text
+@game elden-ring
+~pleasure.thrust#scene intensity=30 hz=1 ttl=5
+```
+
+**Stop** `scene`. Use `~stop` instead of the second line to stop all responses for this game.
+
+```text
+@game elden-ring
+~pleasure.thrust#scene duration=stop
+```
+
+<details>
+<summary>Response fields and limits</summary>
 
 | Field | Values |
 | --- | --- |
+| `intensity` | 0 to 100, required to start |
+| `duration` | `start`, `stop` or seconds. Pain 0.1 to 5 seconds, pleasure up to 30. |
+| `ttl` | Stream timeout in seconds. Pain 0.5 to 2, pleasure 1 to 60. |
+| `hz` | 0.05 to 8 |
 | `pain` | slash, pierce, blunt, crush, whip, bite, burn, frost, shock, poison, explosion |
 | `pleasure` | touch, stroke, thrust, vibrate, lick, suck, grind |
-| `#key` | Up to 48 characters. Defaults to kind, type and location. |
-| `intensity` | 0–100, required to start |
-| `duration` | Seconds, `start` or `stop`. One-shots last 0.1–5 s for pain and up to 30 s for pleasure. |
-| `ttl` | Pain 0.5–2 s (default 2). Pleasure 1–60 s (default 5). |
-| `hz` | 0.05–8 |
 | `location` | body, head, mouth, neck, chest, nipples, belly, back, arms, hands, groin, genitals, anus, butt, legs, feet, all |
-| `toward` | Directional bias. Does not select devices. |
-| `tags` | Comma-separated names, up to 16 declared per game |
-| `label` | Up to 60 characters. Put it last. |
 
-`body` means unspecified. `all` targets every device. User limits still apply.
+- Messages up to 4 KB. The feed expires after 5 seconds of silence.
+- Per game, 64 variables, 64 event names and 32 streams.
+- Up to 200 response lines per second, excluding stops.
+- Requests with an `Origin` header can only send variables and events.
 
-Each feed allows 32 streams and 200 stimulus lines per second. Stops bypass the rate limit. Browser requests with an `Origin` header can send variables and events only.
+</details>
 
-## Package
+## Package the mod
 
-Zip `mod.json` at the archive root with the files it declares. Rename the ZIP to `.anymod`.
+1. Adapt `mod.json` for [signals](../mods/deadlock/mod.json) or [direct responses](../mods/cyberpunk-2077/mod.json).
+2. Zip the declared files with `mod.json` at the root. Rename the ZIP to `.anymod`.
+3. **Library → Import** registers signals. **Install** copies files into the game folder.
 
-- Match `game`, `variables`, `events` and `tags` to the feed. Set `stimuli` to `true` for direct responses.
-- For in-app installation, map each `files[].path` to a destination folder in `to`. Use `find` for game detection, `requires` for dependencies and `conflicts` for incompatible mods.
-- Test via **Library → Import**. Import registers signals. **Install** copies files into the game folder.
+[C++ SDK](../sdk/cpp)
