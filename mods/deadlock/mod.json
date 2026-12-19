@@ -3,6 +3,7 @@
   "name": "FEG Deadlock",
   "game": "deadlock",
   "version": "dev",
+  "target": {"os": "windows"},
   "author": "KinkyRaven",
   "framework": "Panorama",
   "stimuli": false,

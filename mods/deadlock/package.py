@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 from urllib.request import urlopen
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 DIST = HERE / "dist"
@@ -39,6 +39,12 @@ def build_addon():
     return addon
 
 
+def archive(path, files):
+    with ZipFile(path, "w") as package:
+        for name, data in files.items():
+            package.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+
+
 def main():
     for action in ("test", "build"):
         subprocess.run(["cargo", action, "--release", "--locked", "--target-dir", "target"],
@@ -55,13 +61,11 @@ def main():
     DIST.mkdir(exist_ok=True)
     addon = build_addon()
     signals = DIST / "feg-deadlock.anymod"
-    with ZipFile(signals, "w", ZIP_DEFLATED) as package:
-        package.write(HERE / "mod.json", "mod.json")
-        package.write(HERE / "LICENSE", "LICENSE")
-    with ZipFile(DIST / "feg-deadlock.zip", "w", ZIP_DEFLATED) as package:
-        for path in [HERE / "target/release/feg-deadlock.exe", HERE / "README.md", HERE / "LICENSE", signals, addon]:
-            package.write(path, path.name)
-        package.writestr("THIRD-PARTY.txt", "\n\n".join(notices))
+    exe = HERE / "target/release/feg-deadlock.exe"
+    files = {p.name: p.read_bytes() for p in [HERE / "README.md", HERE / "LICENSE", addon]}
+    files["THIRD-PARTY.txt"] = "\n\n".join(notices).encode()
+    archive(signals, {"mod.json": (HERE / "mod.json").read_bytes(), "companion.exe": exe.read_bytes(), **files})
+    archive(DIST / "feg-deadlock.zip", {exe.name: exe.read_bytes(), signals.name: signals.read_bytes(), **files})
 
 
 if __name__ == "__main__":

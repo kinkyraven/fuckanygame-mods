@@ -38,15 +38,14 @@ def main():
     subprocess.run([tests], check=True)
     subprocess.run([*compile_args, f"/out:{exe}", *sources], cwd=HERE, check=True)
     signals = OUT / "feg-aoe2.anymod"
-    archive(signals, {"mod.json": (HERE / "mod.json").read_bytes(), "LICENSE": (HERE / "LICENSE").read_bytes(),
-                      "companion.exe": exe.read_bytes()})
-    files = {p.name: p.read_bytes() for p in [exe, signals, HERE / "LICENSE", HERE / "README.md", HERE / "DETAILS.md"]}
+    files = {p.name: p.read_bytes() for p in [HERE / "LICENSE", HERE / "README.md", HERE / "DETAILS.md"]}
     files["FEG AoE2/info.json"] = json.dumps({"Title": "FEG AoE2", "Author": MOD["author"]}).encode()
     for path in sorted((HERE / "maps").glob("*")):
         folder = "xs" if path.suffix == ".xs" else "random-map-scripts"
         files[f"FEG AoE2/resources/_common/{folder}/{path.name}"] = path.read_bytes()
+    archive(signals, {"mod.json": (HERE / "mod.json").read_bytes(), "companion.exe": exe.read_bytes(), **files})
     release = OUT / f"feg-aoe2-{MOD['version']}.zip"
-    archive(release, files)
+    archive(release, {exe.name: exe.read_bytes(), signals.name: signals.read_bytes(), **files})
     (OUT / "SHA256SUMS").write_text("".join(
         f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in [release, signals]), encoding="ascii")
     print(release)

@@ -52,5 +52,5 @@ New-Zip "$dist\skyrim-se-$version.zip" ([ordered]@{
 })
 
 Get-Item $dll, "$dist\skyrim-se-$version.anymod", "$dist\skyrim-se-$version.zip" | Select-Object FullName, Length
-# FAG's mods-catalog.json pins this hash; update it whenever the package changes.
+# Published versions are immutable.
 "sha256 $((Get-FileHash "$dist\skyrim-se-$version.anymod" -Algorithm SHA256).Hash.ToLower())"

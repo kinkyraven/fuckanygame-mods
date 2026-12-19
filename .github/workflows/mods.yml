@@ -1,0 +1,127 @@
+name: Mod packages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+concurrency:
+  group: mods-${{ (github.run_attempt > 1 && github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix || steps.scope.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+      - id: scope
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- mods sdk about.toml .gitattributes; then
+            echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+          fi
+      - run: python3 -B ci/test_release.py
+      - if: steps.scope.outputs.matrix == '' && vars.MOD_CATALOG_PUBLIC_KEY != ''
+        run: python3 -c 'import cryptography.hazmat.primitives.asymmetric.ed25519' || python3 -m pip install cryptography==49.0.0
+      - id: plan
+        if: steps.scope.outputs.matrix == ''
+        env:
+          MOD_CATALOG_PUBLIC_KEY: ${{ vars.MOD_CATALOG_PUBLIC_KEY }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then args+=(--pr); fi
+          jobs=$(python3 -B ci/release.py matrix --online "${args[@]}")
+          echo "matrix=$jobs" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '{"include":[]}'
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            ci
+            sdk
+            mods/${{ matrix.mod }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - if: matrix.folder == 'skyrim-se'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/skyrim-se/vcpkg/downloads
+            ~/AppData/Local/vcpkg/archives
+          key: skyrim-${{ runner.os }}-${{ hashFiles('mods/skyrim-se/vcpkg.json', 'mods/skyrim-se/CMakeLists.txt') }}
+      - if: matrix.folder == 'deadlock' || matrix.folder == 'gta-vi'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ matrix.folder == 'deadlock' && 'mods/deadlock -> target' || 'mods/gta-vi/rumble -> ../../../target/gta-vi/rumble' }}
+          key: ${{ matrix.folder }}
+          cache-bin: false
+      - if: matrix.folder == 'deadlock'
+        id: deadlock
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-about.exe
+            mods/deadlock/target/modlock.exe
+          key: deadlock-tools-${{ runner.os }}-about-0.9.1-modlock-0.1.153
+      - if: matrix.folder == 'deadlock' && steps.deadlock.outputs.cache-hit != 'true'
+        run: cargo install cargo-about --version 0.9.1 --locked --features cli
+      - if: matrix.folder == 'gta-vi'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/gta-vi/VISE-Developer-SDK-0.6.2-windows-x64.zip
+          key: vise-0.6.2-${{ runner.os }}-${{ runner.arch }}
+      - name: Test and package
+        shell: pwsh
+        env:
+          MOD_FOLDER: ${{ matrix.folder }}
+        run: |
+          if ($IsWindows) { $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT }
+          python -B ci/release.py build --folder "$env:MOD_FOLDER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          # Retrying failed jobs keeps the successful targets from the same run.
+          name: mod-${{ matrix.key }}
+          overwrite: ${{ github.run_attempt > 1 }}
+          path: |
+            target/artifact/mod.anymod
+            target/artifact/release.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  # A required PR check must finish even when no native job is needed.
+  checks:
+    if: always() && github.event_name == 'pull_request'
+    needs: [plan, build]
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          BUILD: ${{ needs.build.result }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: |
+          [[ "$PLAN" == success ]]
+          [[ "$BUILD" == success || ( "$BUILD" == skipped && "$MATRIX" == '{"include":[]}' ) ]]

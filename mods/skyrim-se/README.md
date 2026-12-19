@@ -1,31 +1,20 @@
 # Skyrim Special Edition
 
-Supports 1.5.97, 1.6.1170 and 1.7.104.
+For Skyrim 1.5.97, 1.6.1170 or 1.7.104 on Windows, install the matching [SKSE](https://skse.silverlock.org/) and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444). Disable SkyrimOpenshock to avoid conflicts.
 
-1. Install [SKSE](https://skse.silverlock.org/) and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) for your game version.
-2. Install the ZIP from this build with your mod manager.
-3. Launch Skyrim through SKSE and connect your Skyrim profile in Fuck Any Game.
+## How to build
 
-Both builds use version 0.1.1. Importing the test package can replace the published copy in your FAG library.
+Install Visual Studio 2022 with C++ tools, Git, CMake 3.24+, Ninja and vcpkg. If you installed vcpkg separately, set `VCPKG_ROOT` to its folder. In PowerShell, run `.\package.ps1` from this folder.
 
-The published 0.1.1 build still sends direct responses. Download its [.anymod](https://fuckanygamecdn.kinkyraven.com/mods/skyrim-se-0.1.1.anymod) or [mod manager ZIP](https://fuckanygamecdn.kinkyraven.com/mods/skyrim-se-0.1.1.zip).
+## How to run
 
-This source build sends game data only. Configure responses, intensity and cooldowns in your Fuck Any Game profile.
+Importing this build can replace the published 0.1.1 package in Fuck Any Game.
 
-- Pausing, loading, death or a stalled game clears all variables, including `active`.
-- `speed` reports unmounted movement in game units per second. `in_combat` is independent.
-- `damage` and its matching events report the fraction of maximum health lost. A single hit can also fire `slash`, `front_hit` and `heavy_hit`, for example. FAG accepts each event name once per 100 ms.
-- SexLab reports the player's current stage and stage count. Devious Devices reports whether vibration is active. Both frameworks are optional.
+1. Install the ZIP from `dist` with your mod manager. Check for `Data/SKSE/Plugins/SexMods.dll`.
+2. In Fuck Any Game, use **Library → Import** to open the `.anymod` from `dist`.
+3. Choose **Library → New**, select Skyrim Special Edition, then choose **Game mod**.
+4. Launch Skyrim through SKSE and jump on foot. Check **Signals → Events** for a recent `jump` event.
 
-## Build
+Pausing, loading or dying resets all variables to zero.
 
-Windows, VS 2022 C++, CMake, Ninja and vcpkg
-
-```powershell
-.\mods\skyrim-se\test.ps1
-.\mods\skyrim-se\package.ps1
-```
-
-Tested on Windows 11 with VS 2022 and CommonLibSSE-NG 12.0.0. Native tests and package validation passed. In-game testing is pending.
-
-AI assisted. [MIT source](LICENSE), [CommonLibSSE-NG GPL terms and notices](THIRD-PARTY-NOTICES.txt)
+*AI assisted.* [Third-party notices](THIRD-PARTY-NOTICES.txt)

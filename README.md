@@ -1,19 +1,25 @@
 # Fuck Any Game mods
 
-These source builds send game data to Fuck Any Game. Earlier downloads may include profiles or control responses directly.
+[Add support to your app](docs/mod-development.md#connect-your-app) · [Mod an existing game](docs/mod-development.md#mod-an-existing-game) · [Package a mod](docs/mod-development.md#package-the-mod) · [Contribute](CONTRIBUTING.md)
 
-| Game | Build | You'll need |
+## Use a mod
+
+These Windows builds send game data to your profile. Older downloads may include a profile or control responses directly.
+
+| Setup | Build in the mod folder | You'll need |
 | --- | --- | --- |
-| [Age of Empires II DE](mods/aoe2-de) | [Instructions](mods/aoe2-de/DETAILS.md#build) | Steam on Windows, **Record Game** on |
-| [Cyberpunk 2077](mods/cyberpunk-2077) | [Instructions](mods/cyberpunk-2077#build) | [RED4ext](https://github.com/WopsS/RED4ext/releases) and [redscript](https://github.com/jac3km4/redscript/releases) |
-| [Deadlock](mods/deadlock) | [Instructions](mods/deadlock#build) | Steam, HUD add-on and companion |
-| [GTA VI](mods/gta-vi) | [Instructions](mods/gta-vi#build) | VODKA and [VISE](https://github.com/letilav0/VISE/releases/tag/v0.6.2) |
-| [Skyrim SE](mods/skyrim-se) | [Instructions](mods/skyrim-se#build) | [SKSE](https://skse.silverlock.org/) and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) |
+| [Age of Empires II DE](mods/aoe2-de) | [`python package.py`](mods/aoe2-de#how-to-build) | Steam with **Record Game** enabled |
+| [Cyberpunk 2077](mods/cyberpunk-2077) | [`.\package.ps1`](mods/cyberpunk-2077#how-to-build) | [RED4ext](https://github.com/WopsS/RED4ext/releases) and [redscript](https://github.com/jac3km4/redscript/releases) |
+| [Deadlock](mods/deadlock) | [`python package.py`](mods/deadlock#how-to-build) | Steam, HUD add-on and companion |
+| [GTA VI](mods/gta-vi) | [`python package.py`](mods/gta-vi#how-to-build) | VODKA and [VISE](https://github.com/letilav0/VISE/releases/tag/v0.6.2) |
+| [Skyrim SE](mods/skyrim-se) | [`.\package.ps1`](mods/skyrim-se#how-to-build) | [SKSE](https://skse.silverlock.org/) and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) |
 
-Import the `.anymod` under **Library → Import**. Create or edit your profile in Fuck Any Game to set device responses and cooldowns.
+1. Use **Library → Import** to register the `.anymod` signals.
+2. Follow the game's setup guide. If your profile offers **Install** for this build, use it to install the plugin.
+3. With playback stopped, check **Signals**. Select **Done** and choose a signal to set its response.
 
 ## Testing
 
-On Windows 11, the FAG package reader accepted all five mods. AoE passed replay and companion tests, Cyberpunk and Skyrim passed native signal tests, and Deadlock and GTA VI passed simulated input tests. In-game verification is pending.
+All five packages passed validation on Windows 11. Tests cover AoE replays, Cyberpunk and Skyrim signals, and simulated Deadlock and GTA VI inputs. In-game verification is pending.
 
-[Make a mod](docs/mod-development.md) • [C++ SDK](sdk/cpp) • [Checksums](SHA256SUMS) • [MIT](LICENSE) • [Skyrim licences](mods/skyrim-se/THIRD-PARTY-NOTICES.txt)
+[C++ SDK](sdk/cpp/fag_stim.hpp) · [Release checksums](SHA256SUMS) · [MIT](LICENSE) · [Skyrim licences](mods/skyrim-se/THIRD-PARTY-NOTICES.txt)

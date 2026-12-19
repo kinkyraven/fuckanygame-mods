@@ -3,6 +3,7 @@
   "game": "age-of-empires-ii-definitive-edition",
   "name": "FEG AoE2 DE",
   "version": "0.1.1",
+  "target": {"os": "windows"},
   "author": "KinkyRaven",
   "framework": "Windows companion",
   "stimuli": false,

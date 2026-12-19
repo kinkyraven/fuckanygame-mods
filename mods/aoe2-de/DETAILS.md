@@ -2,32 +2,30 @@
 
 ## Use game-reported deaths
 
-Host a recorded multiplayer match on one of the included maps. Other players don't need Fuck Any Game.
+Host a recorded multiplayer match on an included map. Other players don't need Fuck Any Game.
 
-1. Close AoE. Copy the `FEG AoE2` folder from the ZIP into `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\mods\local\`. Replace `<id>` with your numbered player folder.
+1. Close AoE. Copy the ZIP's `FEG AoE2` folder into `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\mods\local\`. Use your numbered player folder for `<id>`.
 2. Enable **FEG AoE2** under **Mods** and restart AoE.
-3. Choose **FEG Arabia**, **FEG Arena** or **FEG Black Forest**. Let players know the map saves each player's total losses to a local `.xsdat` file.
+3. Choose **FEG Arabia**, **FEG Arena** or **FEG Black Forest**. Tell players the map saves each player's total losses to a local `.xsdat` file.
 
-The companion reads only your total. Once it detects map counters, it stops reading the HUD for that match. Kills by other players or Gaia count. Stale counters are ignored. Defeat can hide the final loss.
+The companion reads your total and stops checking the HUD for that match. Kills by other players or Gaia count. The companion ignores stale counters and can miss the final loss on defeat.
 
 ## Troubleshooting
 
-- **No signals?** Check **Connect** for `active=1`. The companion needs a growing multiplayer recording in `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\savegame` and AoE in the foreground.
-- **Delayed events?** Recordings can batch orders. Events report orders when issued, before completion. Repeated events in one update include a count, e.g. `!build=2`. The match becomes inactive after seven seconds without advancing game time.
-- **Missed deaths?** On standard maps, keep the default population counter visible. Windows OCR looks for a drop of exactly one between stable readings. A housing limit change, unreadable counter or focus change resets the comparison. Training a unit at the same time can hide a loss.
+- **No signals?** Check for `Playing` in the companion window. Keep AoE in front and check that an `MP Replay *.aoe2record` file is growing in `%USERPROFILE%\Games\Age of Empires 2 DE\<id>\savegame`.
+- **Delayed events?** Recordings can group orders. For example, `!build=2` means two orders, even if neither building is complete. After seven seconds without advancing game time, `active` drops to `0`.
+- **Missed deaths?** On standard maps, keep the default population counter visible. Windows OCR looks for a drop of one between stable readings. A changed housing limit, unreadable counter or lost focus resets the comparison. Training a unit can mask a loss.
 
 ## Privacy and removal
 
-The companion sends your signals to Fuck Any Game on this computer over UDP at `127.0.0.1:42425`. It doesn't save or send screenshots, read game memory or control your inputs. Check your lobby or tournament rules before playing.
+The companion sends signals to `127.0.0.1:42425` over UDP. It doesn't store or send screenshots, read game memory or control inputs. Check your lobby or tournament rules before playing.
 
-**Stop** closes a companion started by the app. For a manual launch, press **Ctrl+C** in the companion window. To uninstall, remove the mod and profile in Fuck Any Game and delete the optional local `FEG AoE2` folder.
+**Stop** closes a companion started by Fuck Any Game. For a manual launch, press **Ctrl+C**. To uninstall, remove the mod and profile in Fuck Any Game and delete the optional local `FEG AoE2` folder.
 
 ## Build
 
-On Windows, install Python 3, the Windows SDK and the .NET Framework 4.x compiler. From the repository root, run `python mods/aoe2-de/package.py`. The `.anymod` and ZIP go into `mods/aoe2-de/dist`.
+Follow the [build instructions](README.md#how-to-build). For reproducible binaries, use Visual Studio 2022 Developer PowerShell with the same compiler and Windows SDK.
 
-For reproducible binaries, run the build in a Visual Studio 2022 Developer PowerShell with the same compiler and Windows SDK.
+To check recordings without sending signals, run `.\dist\tests.exe "path to savegame"` from the source folder.
 
-To check recordings without sending signals, run `mods\aoe2-de\dist\tests.exe "path to savegame"`.
-
-[Recording format](https://github.com/happyleavesaoc/aoc-mgz/tree/master/mgz/fast), [XS reference](https://www.forgottenempires.net/age-of-empires-ii-definitive-edition/xs-scripting-in-age-of-empires-ii-definitive-edition), [loss counters](https://ugc.aoe2.rocks/general/resources/resources/#326-kills-by-p1)
+[Recording format](https://github.com/happyleavesaoc/aoc-mgz/tree/master/mgz/fast) · [XS reference](https://www.forgottenempires.net/age-of-empires-ii-definitive-edition/xs-scripting-in-age-of-empires-ii-definitive-edition) · [Loss counters](https://ugc.aoe2.rocks/general/resources/resources/#326-kills-by-p1)

@@ -3,6 +3,7 @@
   "name": "SexMods for Skyrim",
   "game": "the-elder-scrolls-v-skyrim-special-edition",
   "version": "0.1.1",
+  "target": {"os": "windows", "gameVersions": ["1.5.97", "1.6.1170", "1.7.104"]},
   "author": "KinkyRaven",
   "framework": "skse",
   "stimuli": false,
