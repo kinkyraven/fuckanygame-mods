@@ -4,7 +4,8 @@ import json
 import re
 
 RUNNERS = {"windows": "windows-2022", "linux": "ubuntu-24.04", "macos": "macos-latest"}
-SLUG = r"[a-z0-9][a-z0-9-]{0,63}"
+# Desktop stores games in folders and rejects Windows device names on every OS.
+SLUG = r"(?!(?:con|prn|aux|nul|(?:com|lpt)[1-9])(?:/|$))[a-z0-9][a-z0-9-]{0,63}"
 BUILD = r"[0-9]+(?:\.[0-9]+){0,3}"
 MANIFEST = re.compile(rf"mods/({SLUG})(?:/(windows|linux|macos)/(shared|{BUILD}))?/mod\.json")
 # Published pre-target packages differ from the telemetry sources at these versions.
@@ -32,12 +33,21 @@ def release_inputs(files, folder, paths=None):
     """The PR selector and the published fingerprint must agree, including deletions."""
     base = "mods/" + folder.split("/")[0] + "/"
     variant = f"mods/{folder}/"
+    platform = json.loads(files[variant + "mod.json"]).get("target", {}).get("os")
 
     def own(path):
         if not path.startswith(base):
             return False
-        part = path[len(base):].split("/")[0]
-        return part not in RUNNERS or (variant != base and path.startswith(variant))
+        if path == base + "mod.json":
+            return variant == base
+        parts = path[len(base):].split("/", 2)
+        if len(parts) == 1 or parts[0] not in RUNNERS:
+            return True
+        if platform and parts[0] != platform:
+            return False
+        # Only a sibling with its own manifest is isolated. OS sources can be shared.
+        directory = f"{base}{parts[0]}/{parts[1]}/"
+        return directory == variant or directory + "mod.json" not in files
 
     config = [data for path, data in files.items() if own(path) and
               path.endswith(("CMakeLists.txt", ".cmake", ".ps1", ".py", ".toml", ".cpp", ".h", ".hpp"))]

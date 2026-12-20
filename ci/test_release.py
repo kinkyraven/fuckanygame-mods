@@ -76,12 +76,46 @@ class Packages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Expected"):
             list(releases({"mods/fps/windows/1.0/mod.json": manifest("fps", target={"os": "macos"})}, {}))
 
+    def test_os_sources_are_shared_only_by_their_consumers(self):
+        files = {"mods/fps/mod.json": manifest("fps", target={"os": "windows"}),
+                 "mods/fps/windows/1/mod.json": manifest("fps", target={"os": "windows", "gameVersions": ["1"]}),
+                 "mods/fps/windows/2/mod.json": manifest("fps", target={"os": "windows", "gameVersions": ["2"]}),
+                 "mods/fps/linux/shared/mod.json": manifest("fps", target={"os": "linux"})}
+        shared = "mods/fps/windows/src/routing.cpp"
+        files[shared] = b"original"
+        windows = {"fps", "fps/windows/1", "fps/windows/2"}
+
+        def affected(path):
+            return {j["folder"] for j in release.matrix(files, {}, True, [path])["include"]}
+
+        self.assertEqual(affected(shared), windows)
+        self.assertEqual(affected("mods/fps/mod.json"), {"fps"})
+        self.assertEqual(affected("mods/fps/core.cpp"), windows | {"fps/linux/shared"})
+        self.assertEqual(affected("mods/fps/windows/1/plugin.cpp"), {"fps/windows/1"})
+        self.assertEqual(affected("mods/fps/linux/src/routing.cpp"), {"fps/linux/shared"})
+        previous = {job["folder"]: job["record"] for job in releases(files, {})}
+        for updated in [{**files, shared: b"edit"}, {p: b for p, b in files.items() if p != shared}]:
+            current = {job["folder"]: job["record"] for job in releases(updated, {})}
+            self.assertEqual({k for k in previous if previous[k] != current[k]}, windows)
+            with self.assertRaisesRegex(ValueError, "newer version"):
+                list(releases(updated, previous))
+            for folder in windows:
+                path = f"mods/{folder}/mod.json"
+                updated[path] = updated[path].replace(b"1.0.0", b"1.0.1")
+            for pr in (True, False):
+                jobs = release.matrix(updated, previous, pr, [shared])["include"]
+                self.assertEqual({job["folder"] for job in jobs}, windows)
+
     def test_reserved_desktop_entries_cannot_invalidate_the_catalog(self):
         for game, name in [("training-dummy", "Signals"), ("counter-strike-2", "Game State Integration"),
                            ("dota-2", "Game State Integration"), ("demo", "Invalid\nname")]:
             with self.subTest(game=game), self.assertRaises(ValueError):
                 list(releases({"mods/example/mod.json": manifest(game, name=name)}, {}))
         self.assertEqual(len(list(releases({"mods/extra/mod.json": manifest("dota-2")}, {}))), 1)
+        for game in ("con", "aux", "prn", "nul", "com1", "lpt9"):
+            with self.subTest(game=game), self.assertRaises(ValueError):
+                list(releases({"mods/example/mod.json": manifest(game)}, {}))
+        self.assertEqual(len(list(releases({"mods/example/mod.json": manifest("con-quest")}, {}))), 1)
 
     def test_new_releases_of_legacy_packages_must_declare_their_target(self):
         fields = {"name": "SexMods for Cyberpunk 2077", "version": "0.1.2"}
@@ -90,6 +124,20 @@ class Packages(unittest.TestCase):
             list(releases({path: manifest("cyberpunk-2077", **fields)}, {}))
         doc = manifest("cyberpunk-2077", target={"os": "windows"}, **fields)
         self.assertEqual(next(releases({path: doc}, {}))["state"], "release")
+
+    def test_invalid_signals_fail_before_building_or_blocking_publication(self):
+        def plan(**fields):
+            files = {"mods/demo/mod.json": manifest("demo", **fields)}
+            return release.matrix(files, {}, True)["include"]
+
+        for fields in ({"events": [{"name": "player-hit"}]}, {"events": [{"name": "hit"}, {"name": "Hit"}]},
+                       {"events": [{"name": f"hit{i}"} for i in range(65)]}, {"events": ["hit"]},
+                       {"variables": [{"name": "hp", "min": 100, "max": 0}]},
+                       {"variables": [{"name": "hp", "min": False, "max": 1}]}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                plan(**fields)
+        self.assertEqual(len(plan(events=[{"name": "hit"}], variables=[{"name": "Hit", "max": 5}])), 1)
+        self.assertEqual(len(plan(events=[], stimuli=True)), 1)
 
     def test_no_script_signal_package_and_receipt(self):
         with TemporaryDirectory() as tmp, patch.object(release, "ROOT", Path(tmp)):
@@ -104,11 +152,27 @@ class Packages(unittest.TestCase):
             self.assertEqual(release.checked_archive(staged / "mod.anymod"), files)
             self.assertEqual(json.loads((staged / "release.json").read_text())["folder"], "new-game")
 
+    def test_companion_executable_stays_out_of_game_files_and_requires_windows(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            package = folder / "mod.anymod"
+            for fields in ({}, {"target": {"os": "linux"}},
+                           {"target": {"os": "windows"}, "files": [{"path": "companion.exe", "to": "Mods"}],
+                            "find": {"exe": "game.exe"}}):
+                doc = manifest("demo", framework="Windows companion", **fields)
+                (folder / "mod.json").write_bytes(doc)
+                with ZipFile(package, "w") as output:
+                    output.writestr("mod.json", doc)
+                    for name in ("companion.exe", "README.md", "LICENSE"):
+                        output.writestr(name, b"fixture")
+                with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "companion target"):
+                    release.verify_package(folder, package)
+
     def test_companion_hud_and_plugin_parity(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp, "deadlock")
             folder.mkdir()
-            doc = manifest("deadlock")
+            doc = manifest("deadlock", target={"os": "windows"})
             (folder / "mod.json").write_bytes(doc)
             archive = folder / "signals.anymod"
             with ZipFile(archive, "w") as package:

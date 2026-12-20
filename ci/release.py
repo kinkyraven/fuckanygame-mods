@@ -3,8 +3,10 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
@@ -56,6 +58,32 @@ def published():
     return catalog["releases"]
 
 
+def verify_signals(doc):
+    """Catch protocol errors in the PR before scheduling a native build."""
+    if doc["schema"] != 1 or not (doc.get("events") or doc.get("variables") or doc.get("stimuli")):
+        raise ValueError("Declare at least one signal or direct responses")
+    for kind in ("events", "variables"):
+        signals = doc.get(kind, [])
+        if not isinstance(signals, list) or len(signals) > 64:
+            raise ValueError(f"Expected a list of up to 64 {kind}")
+        seen = set()
+        for signal in signals:
+            name = signal.get("name") if isinstance(signal, dict) else None
+            if not isinstance(name, str) or not re.fullmatch("[a-zA-Z0-9_.]{1,48}", name) or name.lower() in seen:
+                raise ValueError(f"Invalid or repeated name in {kind}: {name!r}")
+            seen.add(name.lower())
+            note = signal.get("note")
+            if note is not None and (not isinstance(note, str) or len(note) > 140):
+                raise ValueError(f"Invalid note for {name}")
+            if kind == "variables":
+                low, high = signal.get("min"), signal.get("max")
+                for bound in (low, high):
+                    if bound is not None and (type(bound) not in (int, float) or not math.isfinite(bound)):
+                        raise ValueError(f"Invalid range for {name}")
+                if low is not None and high is not None and low >= high:
+                    raise ValueError(f"Expected min < max for {name}")
+
+
 def matrix(files, previous, pr, changed=None):
     jobs = []
     for item in releases(files, previous):
@@ -65,6 +93,7 @@ def matrix(files, previous, pr, changed=None):
         if state == "legacy":
             print(f"::warning::{folder} is held at a published version. A newer version is required.", file=sys.stderr)
         if (pr and state != "unchanged") or state == "release":
+            verify_signals(json.loads(files[f"mods/{folder}/mod.json"]))
             # A variant can depend on shared source directories above its build folder.
             jobs.append({"mod": folder.split("/", 1)[0], "folder": folder,
                          "key": item["key"], "runner": item["runner"]})
@@ -108,8 +137,7 @@ def verify_package(folder, package, manual=None):
     files = checked_archive(package)
     if files.get("mod.json") != (folder / "mod.json").read_bytes() or len(files["mod.json"]) > 65536:
         raise ValueError("Mismatched mod.json")
-    if doc["schema"] != 1 or not (doc.get("events") or doc.get("variables") or doc.get("stimuli")):
-        raise ValueError("Declare at least one signal or direct responses")
+    verify_signals(doc)
     for file in ("LICENSE", "DETAILS.md", "THIRD-PARTY-NOTICES.txt"):
         source = folder / file
         if source.exists() and files.get(file) != source.read_bytes():
@@ -128,6 +156,9 @@ def verify_package(folder, package, manual=None):
         required.update(["VISE.txt", "THIRD-PARTY.txt"])
     if any(not files.get(p) for p in required):
         raise ValueError(f"Incomplete package: {sorted(required - files.keys())}")
+    if "companion.exe" in files and (doc.get("target", {}).get("os") != "windows"
+            or any(item["path"] == "companion.exe" for item in doc.get("files", []))):
+        raise ValueError("Invalid companion target: use Windows and keep companion.exe out of game files")
     native = checked_archive(manual) if manual else {}
     for spec in doc.get("files", []):
         source = spec["path"]
