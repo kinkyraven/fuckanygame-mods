@@ -29,6 +29,9 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- mods sdk about.toml .gitattributes; then
             echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - run: python3 -B ci/test_release.py
       - if: steps.scope.outputs.matrix == '' && vars.MOD_CATALOG_PUBLIC_KEY != ''
         run: python3 -c 'import cryptography.hazmat.primitives.asymmetric.ed25519' || python3 -m pip install cryptography==49.0.0
