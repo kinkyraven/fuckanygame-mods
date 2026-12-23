@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "FEG Degrees of Lewdity",
+  "game": "degrees-of-lewdity",
+  "gameName": "Degrees of Lewdity",
+  "version": "dev",
+  "target": {"os": "windows"},
+  "author": "KinkyRaven",
+  "framework": "SugarCube",
+  "stimuli": false,
+  "variables": [
+    { "name": "active", "min": 0, "max": 1 },
+    { "name": "scene", "min": 0, "max": 100, "note": "Strongest contact" },
+    { "name": "thrust", "min": 0, "max": 100, "note": "Strongest penetration" },
+    { "name": "front", "min": 0, "max": 100, "note": "Penis or vagina" },
+    { "name": "front_thrust", "min": 0, "max": 100 },
+    { "name": "back", "min": 0, "max": 100 },
+    { "name": "back_thrust", "min": 0, "max": 100 },
+    { "name": "mouth", "min": 0, "max": 100 },
+    { "name": "arousal", "min": 0, "max": 100 },
+    { "name": "nonconsent", "min": 0, "max": 1 }
+  ],
+  "events": [
+    { "name": "orgasm" }
+  ]
+}
