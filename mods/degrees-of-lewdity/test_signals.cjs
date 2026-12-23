@@ -21,7 +21,7 @@ function read(variables) {
     return [name, Number(value)];
   }));
 }
-const scene = { combat: 1, enemyarousal: 0, enemyarousalmax: 100, arousal: 0, arousalmax: 100, orgasmdown: -5 };
+const scene = { combat: 1, enemyarousal: 0, enemyarousalmax: 100, arousal: 0, arousalmax: 100, orgasmdown: -5, orgasmstat: 0 };
 const check = (variables, expected) => {
   const actual = read({ ...scene, ...variables });
   for (const name of Object.keys(expected)) assert.equal(actual[name], expected[name], `${name} for ${JSON.stringify(variables)}`);
@@ -51,11 +51,21 @@ check({ penisstate: "othermouth" }, { front: 60, front_thrust: 60 });
 check({ vaginastate: "othermouth" }, { front: 30, front_thrust: 0 });
 check({ mouthuse: "penis", mouthstate: "penetrated" }, { mouth: 60, thrust: 60, front: 0 });
 check({ penisuse: "brand new contact" }, { front: 30, front_thrust: 0 });
-for (const value of [0, 1, "none", "cover", undefined]) check({ vaginause: value, vaginastate: 0 }, { front: 0, scene: 30 });
+for (const value of [0, "none", "cover", undefined]) check({ vaginause: value, vaginastate: 0 }, { front: 0, scene: 30 });
+
+// A partner's hand, and contacts the state alone would miss.
+check({ vaginause: 1 }, { front: 30, front_thrust: 0 });
+check({ anususe: "struggle", anusstate: "struggle_pen" }, { back_thrust: 60 });
+check({ anusstate: "othermouth", NPCList: [{ penis: "anus" }, {}] }, { back_thrust: 60, front: 0 });
+check({ penisstate: "otherpenis", NPCList: [{ penis: "penis" }] }, { front: 30, front_thrust: 0 });
+check({ NPCList: [{ lefthand: "vaginadildo", penis: 0 }] }, { front_thrust: 60, back: 0 });
+check({ leftarm: "dildoSelfAnus" }, { back_thrust: 60, front: 0 });
+check({ leftarm: "dildoSelfPussyEntrance" }, { front: 30, front_thrust: 0 });
 
 // Machines, X-Change partners and solo scenes each have their own pace.
 check({ enemytype: "machine", machine: { speed: 3 }, anususe: "machine", anusstate: "penetrated" }, { back_thrust: 100 });
 check({ enemypleasure: 250, enemypleasuremax: 500, vaginastate: "penetrated" }, { front_thrust: 80 });
+check({ enemytype: "struggle", enemyarousal: 100, anusstate: "struggle_pen" }, { back_thrust: 60 });
 check({ combat: 0, masturbating: 1, arousal: 50, leftarm: "mpenisentrance" }, { front: 50, front_thrust: 0, arousal: 50 });
 check({ combat: 0, masturbating: 1, rightarm: "manusdildo", leftarm: "mvaginarub" }, { back_thrust: 60, front: 30 });
 check({ combat: 0, masturbating: 1, vaginause: "mfingers", leftarm: "mvagina" }, { front_thrust: 60 });
@@ -67,9 +77,9 @@ check({ consensual: 0 }, { nonconsent: 1 });
 check({ consensual: 1 }, { nonconsent: 0 });
 
 // Orgasm maxes whatever is in contact and fires once.
-check({ orgasmdown: 3, anusstate: "penetrated" }, { scene: 100, back: 100, back_thrust: 100, front: 0 });
+check({ orgasmdown: 3, orgasmstat: 1, anusstate: "penetrated" }, { scene: 100, back: 100, back_thrust: 100, front: 0 });
 assert(sent.endsWith("\n!orgasm"));
-check({ orgasmdown: 2 }, { scene: 100 });
+check({ orgasmdown: 2, orgasmstat: 1 }, { scene: 100 });
 assert(!sent.includes("\n!orgasm"));
 
 // Two minutes without a click rests everything except `active`.
