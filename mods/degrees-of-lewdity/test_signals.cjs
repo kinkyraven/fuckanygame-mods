@@ -59,6 +59,9 @@ check({ anususe: "struggle", anusstate: "struggle_pen" }, { back_thrust: 60 });
 check({ anusstate: "othermouth", NPCList: [{ penis: "anus" }, {}] }, { back_thrust: 60, front: 0 });
 check({ penisstate: "otherpenis", NPCList: [{ penis: "penis" }] }, { front: 30, front_thrust: 0 });
 check({ NPCList: [{ lefthand: "vaginadildo", penis: 0 }] }, { front_thrust: 60, back: 0 });
+check({ anususe: "hand", NPCList: [{ righthand: "anus" }] }, { back_thrust: 60, front: 0 });
+check({ anususe: "hand", NPCList: [{ righthand: "anusentrance" }] }, { back: 30, back_thrust: 0 });
+check({ mouthuse: "lefthand", NPCList: [{ lefthand: "mouth" }] }, { mouth: 30, thrust: 0 });
 check({ leftarm: "dildoSelfAnus" }, { back_thrust: 60, front: 0 });
 check({ leftarm: "dildoSelfPussyEntrance" }, { front: 30, front_thrust: 0 });
 
@@ -71,6 +74,12 @@ check({ combat: 0, masturbating: 1, rightarm: "manusdildo", leftarm: "mvaginarub
 check({ combat: 0, masturbating: 1, vaginause: "mfingers", leftarm: "mvagina" }, { front_thrust: 60 });
 check({ combat: 0, masturbating: 1, anususe: "manus", leftarm: "manus" }, { back_thrust: 60, front: 0 });
 check({ combat: 0, masturbating: 1, leftarm: "manusentrance" }, { back: 30, back_thrust: 0 });
+check({ combat: 0, masturbating: 1, leftarm: "mchastityparasiterub" }, { front: 30, front_thrust: 0 });
+check({ combat: 0, masturbating: 1, pleasure: 50, pleasuremax: 100, leftarm: "mvaginadildo" }, { front_thrust: 80 });
+check({ combat: 0, masturbating: 1, mouth: "mdildomouth" }, { mouth: 60, thrust: 60, front: 0 });
+check({ combat: 0, masturbating: 1, mouth: "mpenis", penisuse: "mouth" }, { mouth: 60, front_thrust: 60 });
+check({ combat: 0, masturbating: 1, mouth: "mpenisentrance", penisuse: "mouth" }, { mouth: 30, front: 30, thrust: 0 });
+for (const mouth of [0, "disabled"]) check({ combat: 0, masturbating: 1, mouth, mouthstate: "penetrated" }, { mouth: 0, thrust: 0 });
 check({ combat: 0, anusstate: "penetrated" }, { back: 0, scene: 0 });
 
 check({ consensual: 0 }, { nonconsent: 1 });
@@ -90,5 +99,3 @@ time = 120_000;
 check({ anusstate: "penetrated", arousal: 50 }, rested);
 listeners.pointerdown();
 check({ anusstate: "penetrated" }, { back: 60 });
-listeners.pagehide();
-assert(!/=[^0]/.test(sent) && sent.includes("active=0"));

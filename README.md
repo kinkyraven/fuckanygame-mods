@@ -15,6 +15,6 @@ Import the `.anymod` under **Library → Import**. Create or edit your profile i
 
 ## Testing
 
-On Windows 11, the FAG package reader accepted all five mods. AoE passed replay and companion tests, Cyberpunk and Skyrim passed native signal tests, and Deadlock and GTA VI passed simulated input tests. In-game verification is pending.
+On Windows 11, the FAG package reader accepted all six mods. AoE passed replay and companion tests, Cyberpunk and Skyrim passed native signal tests, Deadlock and GTA VI passed simulated input tests, and Degrees of Lewdity passed signal tests in vanilla and four modded copies. In-game verification is pending.
 
 [Make a mod](docs/mod-development.md) • [C++ SDK](sdk/cpp) • [Checksums](SHA256SUMS) • [MIT](LICENSE) • [Skyrim licences](mods/skyrim-se/THIRD-PARTY-NOTICES.txt)

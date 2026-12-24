@@ -4,7 +4,7 @@
 
 use std::error::Error;
 use std::net::UdpSocket;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::{env, fs};
 
 use percent_encoding::percent_decode_str;
@@ -13,7 +13,7 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
 use wry::http::{header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE}, Response};
-use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::{PageLoadEvent, WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
 const TITLE: &str = "Degrees of Lewdity";
 // Browser saves belong to this address, so it must never change.
@@ -40,8 +40,10 @@ const POLICY: &str = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blo
 /// A file dropped on the companion, then the last one played, then a picker.
 fn game_file(data: &Path) -> Option<PathBuf> {
     let saved = data.join("game.txt");
-    let file = env::args_os().nth(1).map(PathBuf::from).filter(|file| file.is_file())
-        .or_else(|| fs::read_to_string(&saved).ok().map(PathBuf::from).filter(|file| file.is_file()))
+    let html = |file: &PathBuf| file.is_file()
+        && file.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("html"));
+    let file = env::args_os().nth(1).map(PathBuf::from).filter(html)
+        .or_else(|| fs::read_to_string(&saved).ok().map(PathBuf::from).filter(html))
         .or_else(|| rfd::FileDialog::new().set_title(TITLE).add_filter("HTML", &["html"]).pick_file())?
         .canonicalize().ok()?;
     let _ = fs::write(saved, file.to_str()?);
@@ -50,12 +52,14 @@ fn game_file(data: &Path) -> Option<PathBuf> {
 
 /// The game page, or a web file beside it such as an image. Never anything outside its folder.
 fn read(game: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
-    let path = percent_decode_str(path.trim_start_matches('/')).decode_utf8().ok()?;
-    let file = if path.is_empty() { game.to_owned() } else { game.parent()?.join(&*path).canonicalize().ok()? };
-    if !file.starts_with(game.parent()?) {
+    let path = percent_decode_str(path).decode_utf8().ok()?;
+    let path = Path::new(path.trim_start_matches('/'));
+    // Plain names only: `..`, drives and network shares would leave the folder.
+    if !path.components().all(|part| matches!(part, Component::Normal(_))) {
         return None;
     }
-    let kind = match file.extension()?.to_str()? {
+    let file = if path.as_os_str().is_empty() { game.to_owned() } else { game.parent()?.join(path) };
+    let kind = match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "html" => "text/html; charset=utf-8",
         "js" => "text/javascript",
         "css" => "text/css",
@@ -65,6 +69,8 @@ fn read(game: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
         "gif" => "image/gif",
         "jpg" => "image/jpeg",
         "webp" => "image/webp",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
         // ModLoader copies can load mods from beside the game.
         "zip" => "application/zip",
         _ => return None,
@@ -80,7 +86,7 @@ fn packet(body: &str) -> String {
     HELLO.to_owned() + &lines.join("\n")
 }
 
-/// Every value at 0, so toys rest as soon as the window closes.
+/// Every value at 0, so toys rest as soon as the window closes or reloads.
 fn rest() -> String {
     let names = HELLO.lines().filter_map(|line| line.strip_prefix("@var ")?.split(' ').next());
     HELLO.to_owned() + &names.map(|name| format!("{name}=0")).collect::<Vec<_>>().join("\n")
@@ -112,11 +118,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .header(CONTENT_SECURITY_POLICY, POLICY).body(body.into()).unwrap()
         })
         .with_https_scheme(true)
-        .with_navigation_handler(|url| url.starts_with("https://fag.") || url.starts_with(HOME))
+        .with_navigation_handler(|url| url.starts_with("https://fag."))
         .with_initialization_script(SIGNALS)
         .with_ipc_handler({
             let feed = feed.try_clone()?;
             move |message| { let _ = feed.send(packet(message.body()).as_bytes()); }
+        })
+        .with_on_page_load_handler({
+            let feed = feed.try_clone()?;
+            move |event, _| if let PageLoadEvent::Started = event { let _ = feed.send(rest().as_bytes()); }
         })
         .with_url(HOME)
         .build(&window)?;
@@ -138,14 +148,17 @@ mod tests {
     fn serves_only_web_files_in_the_game_folder() {
         let root = env::temp_dir().join(format!("feg-dol-{}", std::process::id()));
         fs::create_dir_all(root.join("game/img")).unwrap();
-        for file in ["secret.html", "game/any name.html", "game/img/a b.png", "game/notes.txt"] {
+        for file in ["secret.html", "game/any name.html", "game/img/a b.png", "game/B.PNG", "game/notes.txt"] {
             fs::write(root.join(file), file).unwrap();
         }
         let game = root.join("game/any name.html").canonicalize().unwrap();
         assert_eq!(read(&game, "/").unwrap().0, b"game/any name.html");
         assert_eq!(read(&game, "/img/a%20b.png").unwrap(), (b"game/img/a b.png".to_vec(), "image/png"));
+        assert_eq!(read(&game, "/B.PNG").unwrap().1, "image/png");
+        // This computer's own share, so the file does exist.
+        let share = game.display().to_string().replace(r"\\?\", r"\\localhost\").replacen(':', "$", 1);
         let outside = format!("/{}", root.join("secret.html").display());
-        for path in ["/../secret.html", "/%2e%2e/secret.html", "/..\\secret.html", &outside, "/notes.txt", "/missing.png", "/img"] {
+        for path in ["/../secret.html", "/%2e%2e/secret.html", "/..\\secret.html", &share, &outside, "/notes.txt", "/missing.png", "/img"] {
             assert!(read(&game, path).is_none(), "{path}");
         }
         fs::remove_dir_all(root).unwrap();

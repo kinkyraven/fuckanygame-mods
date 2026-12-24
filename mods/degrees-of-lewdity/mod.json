@@ -3,7 +3,7 @@
   "name": "FEG Degrees of Lewdity",
   "game": "degrees-of-lewdity",
   "gameName": "Degrees of Lewdity",
-  "version": "dev",
+  "version": "1.0.0",
   "target": {"os": "windows"},
   "author": "KinkyRaven",
   "framework": "SugarCube",

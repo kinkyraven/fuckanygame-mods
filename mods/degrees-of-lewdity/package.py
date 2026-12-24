@@ -1,6 +1,7 @@
 """Test and build the Windows companion, then package it with its signals."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -11,9 +12,11 @@ DIST = HERE / "dist"
 
 def main():
     subprocess.run(["node", "test_signals.cjs"], cwd=HERE, check=True)
+    # Keep the builder's home folder out of the public companion.
+    env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": f"--remap-path-prefix={Path.home()}=~"}
     for action in ("test", "build"):
         subprocess.run(["cargo", action, "--release", "--locked", "--target-dir", "target"],
-                       cwd=HERE, check=True)
+                       cwd=HERE, env=env, check=True)
     report = HERE / "target/notices.json"
     subprocess.run(["cargo", "about", "generate", "-c", "../../about.toml",
                     "--format", "json", "-o", report], cwd=HERE, check=True)
