@@ -8,7 +8,7 @@
 2. Signals alone need no build script. For plugins or companions, put `package.py` or `package.ps1` beside the manifest. Write one `.anymod` to `dist/` with the original manifest, licences, notices, `DETAILS.md` if present and any manual setup files. Put tests in `test.py`, `test.ps1` or the build itself. Fail the command on errors.
 3. From the repo root, run `python ci/release.py build --folder <slug>`. For a [variant](docs/mod-development.md#operating-systems-and-game-builds), use its full folder, such as `<slug>/windows/shared`. [Test the package](#test-the-package) in `target/artifact/`.
 
-PRs test affected targets, including drafts. Changes to shipped inputs, including shared code, require a higher version. Never reuse a release by moving it to a new target.
+Version tags run the release checks. Changes to shipped inputs, including shared code, require a higher version. Never reuse a release by moving it to a new target.
 
 Once publishing is enabled, an approved merge publishes new releases to the signed catalogue. The desktop checks at startup and hourly. Players choose when to import or install. [Companion startup](docs/mod-development.md#windows-companions) requires separate approval.
 

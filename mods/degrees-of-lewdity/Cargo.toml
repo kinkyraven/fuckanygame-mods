@@ -1,0 +1,18 @@
+[package]
+name = "feg-degrees-of-lewdity"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# The companion builds independently of the desktop app and its native SDKs.
+[workspace]
+
+[dependencies]
+percent-encoding = "2"
+rfd = { version = "0.15", default-features = false }
+tao = "0.35"
+wry = "0.55"
+
+[profile.release]
+lto = true
+strip = true
