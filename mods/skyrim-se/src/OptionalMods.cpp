@@ -1,9 +1,11 @@
 #include "OptionalMods.hpp"
-#include "OptionalEvents.hpp"
 
 #include <algorithm>
 #include <array>
-#include <chrono>
+#include <atomic>
+#include <cmath>
+#include <format>
+#include <limits>
 #include <mutex>
 
 #undef GetObject
@@ -14,39 +16,12 @@ namespace {
 using Object = RE::BSTSmartPointer<RE::BSScript::Object>;
 using Variable = RE::BSScript::Variable;
 using VM = RE::BSScript::Internal::VirtualMachine;
-using optional::EventKind;
-using optional::EventTicket;
-using optional::SceneToken;
 
-Ms Now() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-std::mutex g_optionalLock;
-OptionalModCallbacks g_callbacks;
-optional::SceneGate g_scene;
-optional::EventInbox g_inbox;
-bool g_active = false;
-bool g_recover = false;
-
-void EndKnownScene() {
-    if (const auto current = g_scene.current(); current && g_callbacks.endScene) {
-        g_callbacks.endScene(current->thread);
-    }
-}
-
-void Clear(bool recover) {
-    EndKnownScene();
-    g_scene.reset();
-    g_inbox.clear();
-    g_recover = recover;
-}
+// ---- Reading Papyrus scripts ----
 
 Object BoundScript(VM* vm, RE::TESForm* form, const char* name) {
     Object object;
-    if (!vm || !form) return object;
-    auto* policy = vm->GetObjectHandlePolicy();
+    auto* policy = form ? vm->GetObjectHandlePolicy() : nullptr;
     if (!policy) return object;
     const auto handle = policy->GetHandleForObject(form->GetFormType(), form);
     if (!policy->IsHandleObjectAvailable(handle) || !vm->FindBoundObject(handle, name, object) ||
@@ -54,163 +29,395 @@ Object BoundScript(VM* vm, RE::TESForm* form, const char* name) {
     return object;
 }
 
-std::optional<Variable> Property(VM* vm, Object object, const char* name) {
+// A script variable, or an auto property. Properties with their own getter cannot be read this way.
+Variable Field(VM* vm, Object object, const char* name) {
     Variable value;
-    if (!object || !vm->GetPropertyValue(object, name, value)) return {};
+    if (!object) return value;
+    if (const auto* variable = object->GetVariable(name)) return *variable;
+    // The variable the compiler makes for an auto property, found on parent scripts too.
+    if (const auto* variable = object->GetVariable(std::format("::{}_var", name))) return *variable;
+    if (!vm->GetPropertyValue(object, name, value)) return {};
     return value;
 }
 
-std::optional<int> IntegerVariable(const Object& object, const char* name) {
-    const auto* value = object ? object->GetVariable(name) : nullptr;
-    if (!value || !value->IsInt()) return {};
-    const Variable copy = *value;
-    return copy.GetSInt();
+Object ObjectField(VM* vm, const Object& object, const char* name) {
+    const auto value = Field(vm, object, name);
+    return value.IsObject() ? value.GetObject() : Object{};
 }
 
-bool IsPlayer(VM* vm, const Variable& value, RE::PlayerCharacter* player) {
-    if (!value.IsObject() || !player) return false;
-    const auto actor = value.GetObject();
-    auto* policy = vm->GetObjectHandlePolicy();
-    return actor && policy && actor->GetHandle() == policy->GetHandleForObject(player->GetFormType(), player);
+int IntegerField(VM* vm, const Object& object, const char* name, int fallback = 0) {
+    const auto value = Field(vm, object, name);
+    return value.IsInt() ? value.GetSInt() : fallback;
 }
 
-Object Framework(VM* vm) {
+bool BoolField(VM* vm, const Object& object, const char* name) {
+    const auto value = Field(vm, object, name);
+    return value.IsBool() && value.GetBool();
+}
+
+// A copy of an array's entries, empty when it is None.
+std::vector<Variable> ArrayField(VM* vm, const Object& object, const char* name) {
+    std::vector<Variable> entries;
+    const auto value = Field(vm, object, name);
+    if (!value.IsArray()) return entries;
+    if (const auto array = value.GetArray(); array && array->size() <= 128) {
+        for (const auto& entry : *array) entries.emplace_back(entry);
+    }
+    return entries;
+}
+
+template <class T>
+T* FormOf(VM* vm, const Object& object, RE::FormType type) {
+    auto* policy = object ? vm->GetObjectHandlePolicy() : nullptr;
+    if (!policy || !policy->HandleIsType(type, object->GetHandle())) return nullptr;
+    auto* form = policy->GetObjectForHandle(type, object->GetHandle());
+    return form ? form->As<T>() : nullptr;
+}
+
+RE::Actor* ActorOf(VM* vm, const Variable& value) {
+    return value.IsObject() ? FormOf<RE::Actor>(vm, value.GetObject(), RE::FormType::ActorCharacter) : nullptr;
+}
+
+RE::TESQuest* Quest(RE::FormID id, std::string_view plugin) {
     auto* data = RE::TESDataHandler::GetSingleton();
-    auto* quest = data ? data->LookupForm<RE::TESQuest>(0xD62, "SexLab.esm") : nullptr;
-    auto object = BoundScript(vm, quest, "SexLabFramework");
-    // The computed Enabled property is implemented by this state in stock SexLab.
-    if (object && object->currentState != "Enabled") return {};
-    return object;
+    return data ? data->LookupForm<RE::TESQuest>(id, plugin) : nullptr;
 }
 
-struct Frame {
-    SceneSnapshot scene;
+// ---- SexLab P+ contact detection ----
+
+// P+ measures who touches what. The answer comes back on a script thread.
+struct Measured {
+    std::mutex lock;
+    std::uint64_t scene = 0;  // raised for each new scene, so late answers are dropped
+    std::optional<Ms> asked;
+    std::optional<Contacts> fresh;
+};
+Measured g_measured;
+
+class ContactsAnswer final : public RE::BSScript::IStackCallbackFunctor {
+public:
+    ContactsAnswer(std::uint64_t scene, bool hasPenis) : scene_(scene), hasPenis_(hasPenis) {}
+
+    void operator()(Variable result) override {
+        Contacts contacts;
+        if (result.IsArray()) {
+            if (const auto types = result.GetArray()) {
+                for (const auto& entry : *types) {
+                    const Variable type = entry;
+                    if (type.IsInt()) addInteraction(contacts, type.GetSInt(), hasPenis_);
+                }
+            }
+        }
+        std::lock_guard lock(g_measured.lock);
+        if (scene_ != g_measured.scene) return;
+        g_measured.asked.reset();
+        g_measured.fresh = contacts;
+    }
+
+    void SetObject(const Object&) override {}
+
+private:
+    std::uint64_t scene_;
+    bool hasPenis_;
+};
+
+// Returns the newest answer once and asks again. A lost answer is retried after a second.
+std::optional<Contacts> MeasuredContacts(VM* vm, Object controller, RE::PlayerCharacter* player, bool hasPenis, Ms now) {
+    std::optional<Contacts> fresh;
+    std::uint64_t scene;
+    {
+        std::lock_guard lock(g_measured.lock);
+        fresh = std::exchange(g_measured.fresh, std::nullopt);
+        if (g_measured.asked && now - *g_measured.asked < 1000) return fresh;
+        g_measured.asked = now;
+        scene = g_measured.scene;
+    }
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> answer{new ContactsAnswer(scene, hasPenis)};
+    auto* arguments = RE::MakeFunctionArguments(static_cast<RE::Actor*>(player), static_cast<RE::Actor*>(nullptr));
+    vm->DispatchMethodCall(controller, "GetActiveInterTypesImpl", arguments, answer);
+    return fresh;
+}
+
+// ---- SexLab scenes. Main thread only. ----
+
+struct Tracking {
+    std::uint32_t thread = 0;
+    int stage = 0;
+    ContactHold contacts;
+    int hole = 0;  // above zero is vaginal, below is anal
+    ThrustPair pair = ThrustPair::None;
+    RE::FormID partner = 0;
+    std::array<ThrustTracker, 2> trackers;  // the second follows the other hand
+};
+std::optional<Tracking> g_tracking;
+
+struct Scene {
     Object controller;
-    Object animation;
+    bool plus = false;
+    std::vector<RE::Actor*> actors;
+    std::size_t playerIndex = 0;
 };
 
-std::optional<Frame> ReadFrame(VM* vm, const Object& controller, RE::PlayerCharacter* player) {
-    const auto thread = IntegerVariable(controller, "thread_id");
-    const auto stage = Property(vm, controller, "Stage");
-    const auto positions = Property(vm, controller, "Positions");
-    const auto playerRef = Property(vm, controller, "PlayerRef");
-    const auto hasPlayer = Property(vm, controller, "HasPlayer");
-    const auto animation = Property(vm, controller, "Animation");
-    if (!thread || *thread < 0 || !stage || !stage->IsInt() || !positions || !positions->IsObjectArray() ||
-        !playerRef || !IsPlayer(vm, *playerRef, player) || !hasPlayer || !hasPlayer->IsBool() ||
-        !animation || !animation->IsObject()) return {};
-    const auto actors = positions->GetArray();
-    const auto animationObject = animation->GetObject();
-    if (!actors || actors->size() > 128 || !animationObject || !animationObject->IsValid()) return {};
-    bool present = false;
-    for (const auto& value : *actors) {
-        const Variable actor = value;
-        if (IsPlayer(vm, actor, player)) present = true;
-    }
-    if (present != hasPlayer->GetBool()) return {};
-
-    // StageCount is a computed getter. Stages is its verified stock backing variable.
-    const auto count = IntegerVariable(animationObject, "Stages");
-    if (!count || *count < 1 || stage->GetSInt() < 1 || stage->GetSInt() > *count) return {};
-    const RE::BSFixedString state = controller->currentState;
-    return Frame{{static_cast<std::uint32_t>(*thread), present, state == "Animating", stage->GetSInt(), *count},
-                 controller, animationObject};
-}
-
-std::optional<Frame> VerifiedScene(VM* vm, std::uint32_t sender, RE::PlayerCharacter* player) {
-    auto* quest = RE::TESForm::LookupByID<RE::TESQuest>(sender);
-    const auto* file = quest ? quest->GetFile(0) : nullptr;
-    if (!file || file->GetFilename() != "SexLab.esm") return {};
-    const auto controller = BoundScript(vm, quest, "sslThreadController");
-    if (!controller) return {};
-    const auto first = ReadFrame(vm, controller, player);
-    const auto second = ReadFrame(vm, controller, player);
-    // VM fields are not an atomic snapshot. Keep both objects alive and reject an observed transition.
-    if (!first || !second || first->controller != second->controller || first->animation != second->animation ||
-        first->scene.threadId != second->scene.threadId || first->scene.playerPresent != second->scene.playerPresent ||
-        first->scene.playing != second->scene.playing || first->scene.stage != second->scene.stage ||
-        first->scene.stageCount != second->scene.stageCount) return {};
-    return second;
-}
-
-struct Discovery {
-    bool stable = false;
-    std::optional<std::pair<std::uint32_t, Frame>> scene;
-};
-
-Discovery CurrentPlayerScene(VM* vm, const Object& framework, RE::PlayerCharacter* player) {
-    const auto slotsValue = Property(vm, framework, "ThreadSlots");
-    if (!slotsValue || !slotsValue->IsObject()) return {};
-    const auto slots = slotsValue->GetObject();
-    const auto* value = slots ? slots->GetVariable("Slots") : nullptr;
-    if (!value || !value->IsObjectArray()) return {};
-    const Variable copy = *value;
-    const auto array = copy.GetArray();
-    auto* policy = vm->GetObjectHandlePolicy();
-    if (!array || array->size() > 128 || !policy) return {};
-    bool transitioning = false;
-    for (const auto& entry : *array) {
-        const Variable controllerValue = entry;
-        if (!controllerValue.IsObject()) continue;
-        const auto controller = controllerValue.GetObject();
-        if (!controller || !policy->HandleIsType(RE::FormType::Quest, controller->GetHandle())) continue;
-        const auto hasPlayer = Property(vm, controller, "HasPlayer");
-        if (!hasPlayer || !hasPlayer->IsBool()) {
-            transitioning = true;
-            continue;
+std::optional<Scene> FindScene(VM* vm, RE::PlayerCharacter* player) {
+    const auto framework = BoundScript(vm, Quest(0xD62, "SexLab.esm"), "SexLabFramework");
+    const auto slots = ObjectField(vm, framework, "ThreadSlots");
+    if (!slots) return {};
+    auto threads = ArrayField(vm, slots, "Slots");
+    if (threads.empty()) threads = ArrayField(vm, slots, "Threads");  // P+
+    for (const auto& thread : threads) {
+        if (!thread.IsObject()) continue;
+        Scene scene{.controller = thread.GetObject()};
+        if (!scene.controller || !scene.controller->IsValid()) continue;
+        const RE::BSFixedString state = scene.controller->currentState;
+        // Classic SexLab passes through Advancing between stages and Refresh when the animation changes.
+        if (state != "Animating" && state != "Advancing" && state != "Refresh") continue;
+        scene.plus = scene.controller->GetVariable("_Positions") != nullptr;
+        for (const auto& position : ArrayField(vm, scene.controller, scene.plus ? "_Positions" : "Positions")) {
+            if (auto* actor = ActorOf(vm, position)) scene.actors.push_back(actor);
         }
-        if (!hasPlayer->GetBool()) continue;
-        auto* form = policy->GetObjectForHandle(RE::FormType::Quest, controller->GetHandle());
-        const auto frame = form ? VerifiedScene(vm, form->GetFormID(), player) : std::nullopt;
-        if (frame && frame->scene.playerPresent && frame->scene.playing) {
-            return {true, std::pair{form->GetFormID(), *frame}};
-        }
-        transitioning = true;
+        const auto found = std::ranges::find(scene.actors, static_cast<RE::Actor*>(player));
+        if (found == scene.actors.end()) continue;
+        scene.playerIndex = std::size_t(found - scene.actors.begin());
+        return scene;
     }
-    return {!transitioning, {}};
+    return {};
 }
 
-bool PlayerVibrating(VM* vm, RE::PlayerCharacter* player) {
+RE::NiPoint3 BonePosition(RE::NiAVObject* model, const char* bone) {
+    auto* node = model->GetObjectByName(bone);
+    return (node ? node : model)->world.translate;  // creatures name their bones differently
+}
+
+// When an animation is tagged both vaginal and anal, the tip of the penis shows which one it is.
+// The answer builds up over a second, so one odd frame cannot flip it.
+void TellHolesApart(bool& vaginal, bool& anal, RE::NiAVObject* receiver, RE::NiAVObject* giver, int& hole) {
+    if (!vaginal || !anal || !receiver || !giver) return;
+    const auto* vagina = receiver->GetObjectByName("VaginaDeep1");
+    const auto* anus = receiver->GetObjectByName("NPC Anus Deep1");
+    const auto* penis = giver->GetObjectByName("NPC Genitals06 [Gen06]");
+    if (!vagina || !anus || !penis) return;
+    const auto& tip = penis->world.translate;
+    const bool nearVagina = tip.GetDistance(vagina->world.translate) < tip.GetDistance(anus->world.translate);
+    hole = std::clamp(hole + (nearVagina ? 1 : -1), -30, 30);
+    vaginal = hole >= 0;
+    anal = hole < 0;
+}
+
+Thrust FollowThrust(Tracking& tracking, const Contacts& contacts, bool newStage, const Scene& scene,
+                    RE::PlayerCharacter* player, Ms now) {
+    // Contact can come and go within a stroke. Keep following the same bones meanwhile.
+    const auto touching = thrustPair(contacts, scene.actors.size() == 1);
+    const auto pair = touching == ThrustPair::None ? tracking.pair : touching;
+    auto* self = player->Get3D(false);
+    if (pair == ThrustPair::None || !self) return {};
+    const auto restart = [&] {
+        for (auto& tracker : tracking.trackers) tracker.reset();
+    };
+    const bool changed = std::exchange(tracking.pair, pair) != pair;
+    if (changed) restart();
+    const auto pelvis = BonePosition(self, "NPC Pelvis [Pelv]");
+
+    // Stay with the partner who was nearest when the stage began.
+    RE::NiAVObject* partner = self;
+    if (pair != ThrustPair::OwnHands) {
+        partner = nullptr;
+        RE::FormID chosen = 0;
+        float nearest = (std::numeric_limits<float>::max)();
+        for (auto* actor : scene.actors) {
+            auto* model = actor == player ? nullptr : actor->Get3D(false);
+            if (!model) continue;
+            const float distance = pelvis.GetDistance(BonePosition(model, "NPC Pelvis [Pelv]"));
+            const bool keep = !changed && !newStage && actor->GetFormID() == tracking.partner;
+            if (!keep && distance >= nearest) continue;
+            partner = model;
+            chosen = actor->GetFormID();
+            nearest = distance;
+            if (keep) break;
+        }
+        if (std::exchange(tracking.partner, chosen) != chosen) restart();
+        if (!partner) return {};
+    }
+
+    const auto follow = [&](std::size_t tracker, const RE::NiPoint3& from, const char* bone) {
+        return tracking.trackers[tracker].sample(from.GetDistance(BonePosition(partner, bone)), now);
+    };
+    Thrust thrust;
+    switch (pair) {
+        case ThrustPair::Hips: thrust = follow(0, pelvis, "NPC Pelvis [Pelv]"); break;
+        case ThrustPair::PartnerHead: thrust = follow(0, pelvis, "NPC Head [Head]"); break;
+        case ThrustPair::PlayerHead: thrust = follow(0, BonePosition(self, "NPC Head [Head]"), "NPC Pelvis [Pelv]"); break;
+        default: {
+            // Whichever hand moves further is the one doing the work.
+            const auto left = follow(0, pelvis, "NPC L Hand [LHnd]");
+            const auto right = follow(1, pelvis, "NPC R Hand [RHnd]");
+            thrust = left.travel > right.travel ? left : right;
+        }
+    }
+    return touching == ThrustPair::None ? Thrust{} : thrust;
+}
+
+std::optional<SceneSnapshot> ReadScene(VM* vm, RE::PlayerCharacter* player, Ms now) {
+    const auto scene = FindScene(vm, player);
+    if (!scene) {
+        g_tracking.reset();
+        return {};
+    }
+    const auto& controller = scene->controller;
+    SceneSnapshot snapshot;
+    snapshot.threadId = std::uint32_t(IntegerField(vm, controller, "thread_id"));
+
+    SceneRole role{.solo = scene->actors.size() == 1};
+    bool hasPenis = false;
+    for (const auto& entry : ArrayField(vm, controller, "ActorAlias")) {
+        const auto alias = entry.IsObject() ? entry.GetObject() : Object{};
+        const auto* actor = alias ? ActorOf(vm, Field(vm, alias, scene->plus ? "_ActorRef" : "ActorRef")) : nullptr;
+        if (!actor) continue;
+        const int sex = scene->plus ? IntegerField(vm, alias, "_sex") : BoolField(vm, alias, "IsFemale");
+        const bool female = sex == 1 || sex == 4;  // P+: 0 male, 1 female, 2 futa, 3 and 4 male and female creatures
+        role.anyFemale |= female;
+        if (actor != player) continue;
+        role.female = female;
+        hasPenis = !female;
+        snapshot.victim = BoolField(vm, alias, scene->plus ? "_victim" : "IsVictim");
+        snapshot.enjoyment = std::clamp(IntegerField(vm, alias, scene->plus ? "_FullEnjoyment" : "FullEnjoyment"), 0, 100);
+        snapshot.orgasms = IntegerField(vm, alias, scene->plus ? "_OrgasmCount" : "Orgasms");
+    }
+
+    std::vector<Variable> tags;
+    if (scene->plus) {
+        snapshot.stage = int(ArrayField(vm, controller, "_StageHistory").size());
+        tags = ArrayField(vm, controller, "_ThreadTags");
+        role.receives = role.female || (!role.anyFemale && scene->playerIndex == 0);
+    } else {
+        const auto animation = ObjectField(vm, controller, "Animation");
+        snapshot.stage = IntegerField(vm, controller, "Stage");
+        snapshot.stageCount = IntegerField(vm, animation, "Stages");
+        tags = ArrayField(vm, animation, "Tags");
+        // The animation says which positions were made for a woman, whoever fills them.
+        const auto genders = ArrayField(vm, animation, "Positions");
+        const auto isFemale = [](const Variable& gender) { return gender.IsInt() && gender.GetSInt() == 1; };
+        role.receives = std::ranges::any_of(genders, isFemale)
+                            ? scene->playerIndex < genders.size() && isFemale(genders[scene->playerIndex])
+                            : scene->playerIndex == 0;
+    }
+
+    if (!g_tracking || g_tracking->thread != snapshot.threadId) {
+        g_tracking = Tracking{.thread = snapshot.threadId};
+        std::lock_guard lock(g_measured.lock);
+        ++g_measured.scene;
+        g_measured.asked.reset();
+        g_measured.fresh.reset();
+    }
+    const bool newStage = std::exchange(g_tracking->stage, snapshot.stage) != snapshot.stage;
+    if (newStage) g_tracking->hole = 0;
+
+    if (scene->plus) {
+        if (const auto fresh = MeasuredContacts(vm, controller, player, hasPenis, now)) {
+            g_tracking->contacts.add(*fresh, now);
+        }
+    }
+    if (g_tracking->contacts.measured()) {
+        snapshot.contacts = g_tracking->contacts.current(now);
+    } else {
+        // Classic SexLab, or P+ until its physics first reports a contact.
+        snapshot.contacts = contactsFromTags(role, [&](std::string_view name) {
+            return std::ranges::any_of(tags, [&](const Variable& tag) { return tag.IsString() && RE::BSFixedString(tag.GetString()) == name; });
+        });
+        if (scene->actors.size() == 2) {
+            auto* self = player->Get3D(false);
+            auto* partner = scene->actors[1 - scene->playerIndex]->Get3D(false);
+            auto& contacts = snapshot.contacts;
+            TellHolesApart(contacts.vaginal, contacts.anal, self, partner, g_tracking->hole);
+            TellHolesApart(contacts.penisVaginal, contacts.penisAnal, partner, self, g_tracking->hole);
+        }
+    }
+    snapshot.thrust = FollowThrust(*g_tracking, snapshot.contacts, newStage, *scene, player, now);
+    return snapshot;
+}
+
+// ---- Devious Devices ----
+
+OptionalModCallbacks g_callbacks;
+std::atomic<float> g_vibrationStrength = 0;  // as sent by DD: 1 to 5, multiplied for the devices worn
+float g_vibrators = 0;     // that multiplier. Main thread only, as are the next three.
+bool g_wasStill = false;   // seen not vibrating since the save loaded
+std::array<std::atomic<RE::FormID>, 4> g_shockEffects;
+Devices g_worn;
+std::optional<Ms> g_wornAt;
+
+void ReadWornDevices(RE::PlayerCharacter* player) {
+    g_worn = {};
+    bool nipples = false, clit = false, blindfold = false;
+    for (const auto& [item, entry] : player->GetInventory([](RE::TESBoundObject& object) { return object.IsArmor(); })) {
+        if (!entry.second || !entry.second->IsWorn()) continue;
+        const auto* armor = item->As<RE::TESObjectARMO>();
+        if (!armor) continue;
+        g_worn.plugVaginal |= armor->HasKeywordString("zad_DeviousPlugVaginal");
+        g_worn.plugAnal |= armor->HasKeywordString("zad_DeviousPlugAnal");
+        nipples |= armor->HasKeywordString("zad_DeviousPiercingsNipple");
+        clit |= armor->HasKeywordString("zad_DeviousPiercingsVaginal");
+        blindfold |= armor->HasKeywordString("zad_DeviousBlindfold");
+    }
+    g_worn.piercings = nipples || clit;
+    // From VibrateEffectV2 in zadLibs. Dividing by it gives back DD's own strength.
+    g_vibrators = (0.7f * g_worn.plugVaginal + 0.3f * g_worn.plugAnal + 0.25f * nipples + 0.5f * clit) *
+                  (blindfold ? 1.15f : 1.0f);
+}
+
+Devices ReadDevices(VM* vm, RE::PlayerCharacter* player, Ms now) {
+    const auto library = BoundScript(vm, Quest(0x00F624, "Devious Devices - Integration.esm"), "zadlibs");
+    if (!library) return {};
+    // Looking through the inventory is slow, and devices take a while to put on.
+    if (!g_wornAt || now - *g_wornAt >= 1000) {
+        g_wornAt = now;
+        ReadWornDevices(player);
+        const auto* spell = FormOf<RE::SpellItem>(vm, ObjectField(vm, library, "ShockEffect"), RE::FormType::Spell);
+        for (std::size_t i = 0; i < g_shockEffects.size(); ++i) {
+            const auto* effect = spell && i < spell->effects.size() ? spell->effects[RE::BSTArrayBase::size_type(i)] : nullptr;
+            g_shockEffects[i] = effect && effect->baseEffect ? effect->baseEffect->GetFormID() : 0;
+        }
+    }
+    Devices devices = g_worn;
+    auto* faction = FormOf<RE::TESFaction>(vm, ObjectField(vm, library, "zadVibratorFaction"), RE::FormType::Faction);
+    // The rank is how long the vibration lasts. Zero means it is being replaced.
+    if (faction && player->IsInFaction(faction) && player->GetFactionRank(faction, true) > 0) {
+        const float strength = g_vibrationStrength;
+        if (strength > 0) {
+            devices.vibration = (std::min)(1.0f, strength / (5 * (g_vibrators > 0 ? g_vibrators : 1)));
+        } else if (!g_wasStill) {
+            devices.vibration = 0.5;  // already running when the save loaded, so its strength is unknown
+        }
+    } else {
+        g_wasStill = true;
+        g_vibrationStrength = 0;
+    }
+    return devices;
+}
+
+// ---- SexLab Aroused ----
+
+// Every version, OSL Aroused included, keeps the arousal as the rank in this faction.
+int ReadArousal(RE::PlayerCharacter* player) {
     auto* data = RE::TESDataHandler::GetSingleton();
-    auto* quest = data ? data->LookupForm<RE::TESQuest>(0x00F624, "Devious Devices - Integration.esm") : nullptr;
-    const auto library = BoundScript(vm, quest, "zadlibs");
-    const auto playerRef = Property(vm, library, "PlayerRef");
-    const auto value = Property(vm, library, "zadVibratorFaction");
-    if (!playerRef || !IsPlayer(vm, *playerRef, player) || !value || !value->IsObject()) return false;
-    const auto factionObject = value->GetObject();
-    auto* policy = vm->GetObjectHandlePolicy();
-    if (!factionObject || !policy || !policy->HandleIsType(RE::FormType::Faction, factionObject->GetHandle())) return false;
-    auto* form = policy->GetObjectForHandle(RE::FormType::Faction, factionObject->GetHandle());
-    auto* faction = form ? form->As<RE::TESFaction>() : nullptr;
-    // DD stores duration in the rank. Zero is a replacement-stop sentinel, never an intensity.
-    return faction && player->IsInFaction(faction) && player->GetFactionRank(faction, true) > 0;
-}
-
-bool ActiveGame(RE::PlayerCharacter* player) {
-    auto* ui = RE::UI::GetSingleton();
-    return player && ui && !player->IsDead() && !ui->GameIsPaused() &&
-           !ui->IsMenuOpen(RE::MainMenu::MENU_NAME) && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) &&
-           player->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) > 0;
+    auto* faction = data ? data->LookupForm<RE::TESFaction>(0x3FC36, "SexLabAroused.esm") : nullptr;
+    return faction ? std::clamp(int(player->GetFactionRank(faction, true)), 0, 100) : 0;
 }
 
 class ModEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent> {
 public:
     RE::BSEventNotifyControl ProcessEvent(const SKSE::ModCallbackEvent* event,
-                                        RE::BSTEventSource<SKSE::ModCallbackEvent>*) override {
-        if (!event || !event->sender) return RE::BSEventNotifyControl::kContinue;
-        const auto parsed = optional::parseEvent(event->eventName.c_str(), event->strArg.c_str(), event->sender->GetFormID());
-        if (!parsed) return RE::BSEventNotifyControl::kContinue;
-        std::lock_guard lock(g_optionalLock);
-        if (!g_active) return RE::BSEventNotifyControl::kContinue;
-        if (g_inbox.full()) Clear(false);
-        const auto ticket = g_scene.capture(*parsed, Now());
-        if (optional::stops(parsed->kind)) {
-            if (g_scene.stop(ticket) && g_callbacks.endScene) g_callbacks.endScene(parsed->thread);
-        } else if (g_scene.matches(*parsed)) {
-            g_scene.invalidate();
-            if (g_callbacks.endScene) g_callbacks.endScene(parsed->thread);
+                                          RE::BSTEventSource<SKSE::ModCallbackEvent>*) override {
+        const auto* player = event ? RE::PlayerCharacter::GetSingleton() : nullptr;
+        const auto* base = player ? player->GetActorBase() : nullptr;
+        // DD only says the actor's name.
+        if (!base || event->strArg != base->GetName()) return RE::BSEventNotifyControl::kContinue;
+        if (event->eventName == "DeviceVibrateEffectStart") {
+            if (std::isfinite(event->numArg)) g_vibrationStrength = (std::max)(0.0f, event->numArg);
+        } else if (event->eventName == "DeviceActorOrgasm") {
+            g_callbacks.orgasm();
+        } else if (event->eventName == "DeviceEdgedActor") {
+            g_callbacks.edge();
         }
-        g_inbox.push(ticket);
         return RE::BSEventNotifyControl::kContinue;
     }
 };
@@ -220,119 +427,25 @@ ModEvents g_events;
 }  // namespace
 
 void InstallOptionalMods(OptionalModCallbacks callbacks) {
-    {
-        std::lock_guard lock(g_optionalLock);
-        g_callbacks = callbacks;
-    }
+    g_callbacks = callbacks;
     if (auto* source = SKSE::GetModCallbackEventSource()) source->AddEventSink(&g_events);
 }
 
-void ResetOptionalMods() {
-    std::lock_guard lock(g_optionalLock);
-    Clear(true);
-    g_active = false;
-    if (g_callbacks.deviceVibration) g_callbacks.deviceVibration({true, false});
+OptionalState SampleOptionalMods(RE::PlayerCharacter* player, Ms now) {
+    auto* vm = VM::GetSingleton();
+    if (!vm || !player) return {};
+    return {ReadScene(vm, player, now), ReadDevices(vm, player, now), ReadArousal(player)};
 }
 
-void SampleOptionalMods(bool active, Ms now) {
-    std::array<EventTicket, 32> events{};
-    std::size_t count;
-    bool recover;
-    std::uint64_t revision;
-    std::uint64_t epoch;
-    {
-        std::lock_guard lock(g_optionalLock);
-        if (!active) {
-            if (g_active) {
-                Clear(true);
-                g_active = false;
-            }
-            return;
-        }
-        g_active = true;
-        count = g_inbox.drain(events);
-        recover = g_recover && count == 0;
-        revision = g_scene.revision();
-        epoch = g_scene.epoch();
-    }
+void ResetOptionalMods() {
+    g_tracking.reset();
+    g_wornAt.reset();
+    g_vibrationStrength = 0;
+    g_wasStill = false;
+}
 
-    auto* vm = VM::GetSingleton();
-    auto* player = RE::PlayerCharacter::GetSingleton();
-    const auto framework = vm && player ? Framework(vm) : Object{};
-    optional::DeferredSources deferred;
-    for (std::size_t index = 0; index < count; ++index) {
-        const auto& ticket = events[index];
-        if (optional::stops(ticket.event.kind)) continue;  // already applied synchronously
-        {
-            std::lock_guard lock(g_optionalLock);
-            if (!g_active || !g_scene.valid(ticket, Now())) continue;
-            if (deferred.contains(ticket)) {
-                if (!g_inbox.push(ticket)) Clear(false);
-                continue;
-            }
-        }
-        const auto frame = framework ? VerifiedScene(vm, ticket.event.sender, player) : std::nullopt;
-        std::lock_guard lock(g_optionalLock);
-        if (!g_active) continue;
-        if (!frame) {
-            // A concurrent script transition can invalidate one copy. Retry only within the event's original deadline.
-            if (framework && g_scene.valid(ticket, Now())) {
-                if (!g_inbox.push(ticket) || !deferred.add(ticket)) Clear(false);
-            }
-            continue;
-        }
-        const bool tracked = g_scene.matches(ticket.event);
-        const bool belongs = frame && frame->scene.threadId == ticket.event.thread;
-        const bool applied = g_scene.apply(ticket, belongs && frame->scene.playerPresent, belongs && frame->scene.playing, Now());
-        if (tracked && (!belongs || !frame->scene.playerPresent)) EndKnownScene();
-        if (applied && belongs && frame->scene.playerPresent) g_recover = false;
-    }
-
-    if (recover && framework) {
-        const auto scene = CurrentPlayerScene(vm, framework, player);
-        std::lock_guard lock(g_optionalLock);
-        if (g_active && g_scene.epoch() == epoch && scene.stable) {
-            if (scene.scene) {
-                if (g_scene.canRecover(scene.scene->first, scene.scene->second.scene.threadId, revision)) {
-                    g_scene.recover(scene.scene->first, scene.scene->second.scene.threadId);
-                    g_recover = false;
-                }
-            } else if (g_inbox.empty()) {
-                g_recover = false;
-            }
-        }
-    }
-
-    std::optional<SceneToken> token;
-    {
-        std::lock_guard lock(g_optionalLock);
-        token = g_scene.current();
-    }
-    const auto scene = token && framework ? VerifiedScene(vm, token->sender, player) : std::nullopt;
-    const bool vibration = vm && player && PlayerVibrating(vm, player);
-    const bool stillActive = ActiveGame(player) && Now() - now <= tune::kGameWatchdogMs;
-    {
-        std::lock_guard lock(g_optionalLock);
-        if (!g_active || g_scene.epoch() != epoch) return;
-        if (!stillActive) {
-            Clear(true);
-            g_active = false;
-            if (g_callbacks.deviceVibration) g_callbacks.deviceVibration({true, false});
-            return;
-        }
-        if (token && g_scene.canRefresh(*token)) {
-            if (scene && scene->scene.threadId == token->thread && scene->scene.playerPresent) {
-                g_scene.refresh(*token, true, scene->scene.playing);
-                if (g_callbacks.scene) g_callbacks.scene(scene->scene);
-            } else {
-                if (scene && scene->scene.threadId == token->thread) g_scene.refresh(*token, false, false);
-                else if (framework) g_scene.refresh(*token, true, false);
-                else g_scene.invalidate();
-                EndKnownScene();
-            }
-        }
-        if (g_callbacks.deviceVibration) g_callbacks.deviceVibration({true, vibration});
-    }
+bool IsDeviceShock(RE::FormID effect) {
+    return effect && std::ranges::any_of(g_shockEffects, [&](const auto& shock) { return shock == effect; });
 }
 
 }  // namespace sexmods

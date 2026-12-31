@@ -9,12 +9,46 @@
 @var sexlab_stage 0 128
 @var sexlab_stages 0 128
 @var device_vibration 0 1
+@var vibration_strength 0 100
+@var plug_vaginal 0 1
+@var plug_anal 0 1
+@var piercings 0 1
+@var sex 0 1
+@var victim 0 1
+@var enjoyment 0 100
+@var vaginal 0 1
+@var anal 0 1
+@var penetrated 0 1
+@var oral 0 1
+@var penis 0 1
+@var penis_vaginal 0 1
+@var penis_anal 0 1
+@var penis_oral 0 1
+@var penis_hand 0 1
+@var licked 0 1
+@var fingered 0 1
+@var grinding 0 1
+@var thrust_depth 0 100
+@var thrust_rate 0 10
+@var thrust_tempo 0 100
+@var hit_back 0 1
+@var arousal 0 100
+@var casting 0 1
+@var casting_fire 0 1
+@var casting_frost 0 1
+@var casting_shock 0 1
+@var casting_healing 0 1
+@var riding 0 1
+@var ride_speed 0 1000
+@var ride_bounce 0 100
+@var ride_tempo 0 100
 @event damage
 @event slash
 @event pierce
 @event blunt
 @event bite
 @event arrow
+@event whip
 @event burn
 @event frost
 @event shock
@@ -27,11 +61,16 @@
 @event groin_hit
 @event butt_hit
 @event heavy_hit
+@event crit
 @event hit_dealt
 @event power_hit_dealt
 @event kill
 @event jump
 @event healing
+@event orgasm
+@event edge
+@event device_shock
+@event cast
 active=1
 speed=0
 in_combat=0
@@ -42,6 +81,39 @@ poison_active=0
 sexlab_stage=0
 sexlab_stages=0
 device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=0
+casting_fire=0
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0
 active=1
 speed=250
 in_combat=1
@@ -52,15 +124,51 @@ poison_active=0
 sexlab_stage=0
 sexlab_stages=0
 device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=0
+casting_fire=0
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0
+hit_back=0
 !damage=0.1
 !slash=0.1
 !front_hit=0.1
 !groin_hit=0.1
 !heavy_hit=0.1
+hit_back=1
 !damage=0.05
 !arrow=0.05
 !back_hit=0.05
 !butt_hit=0.05
+hit_back=0
 !damage=0.02
 !burn=0.02
 active=1
@@ -73,6 +181,40 @@ poison_active=0
 sexlab_stage=0
 sexlab_stages=0
 device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=0
+casting_fire=0
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0
+hit_back=0
 !damage=0.01
 !burn=0.01
 !hit_dealt
@@ -81,17 +223,94 @@ device_vibration=0
 !jump
 !healing
 active=1
-speed=250
+speed=0
 in_combat=1
 burn_active=1
 frost_active=0
 shock_active=0
 poison_active=0
-sexlab_stage=3
-sexlab_stages=5
+sexlab_stage=0
+sexlab_stages=0
 device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=1
+casting_fire=1
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0
 active=1
-speed=250
+speed=0
+in_combat=1
+burn_active=1
+frost_active=0
+shock_active=0
+poison_active=0
+sexlab_stage=0
+sexlab_stages=0
+device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=1
+casting_fire=1
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=1
+ride_speed=450
+ride_bounce=50
+ride_tempo=58.94
+!cast
+active=1
+speed=0
 in_combat=1
 burn_active=1
 frost_active=0
@@ -100,6 +319,42 @@ poison_active=0
 sexlab_stage=3
 sexlab_stages=5
 device_vibration=1
+vibration_strength=40
+plug_vaginal=0
+plug_anal=1
+piercings=0
+sex=1
+victim=0
+enjoyment=60
+vaginal=1
+anal=0
+penetrated=1
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=75
+thrust_rate=2
+thrust_tempo=58.94
+hit_back=0
+arousal=55
+casting=0
+casting_fire=0
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0
+!orgasm
+!edge
+!device_shock
 active=0
 speed=0
 in_combat=0
@@ -110,3 +365,36 @@ poison_active=0
 sexlab_stage=0
 sexlab_stages=0
 device_vibration=0
+vibration_strength=0
+plug_vaginal=0
+plug_anal=0
+piercings=0
+sex=0
+victim=0
+enjoyment=0
+vaginal=0
+anal=0
+penetrated=0
+oral=0
+penis=0
+penis_vaginal=0
+penis_anal=0
+penis_oral=0
+penis_hand=0
+licked=0
+fingered=0
+grinding=0
+thrust_depth=0
+thrust_rate=0
+thrust_tempo=0
+hit_back=0
+arousal=0
+casting=0
+casting_fire=0
+casting_frost=0
+casting_shock=0
+casting_healing=0
+riding=0
+ride_speed=0
+ride_bounce=0
+ride_tempo=0

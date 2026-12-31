@@ -21,6 +21,7 @@ namespace {
             case DamageType::Blunt: return "blunt";
             case DamageType::Bite: return "bite";
             case DamageType::Arrow: return "arrow";
+            case DamageType::Whip: return "whip";
             case DamageType::Burn: return "burn";
             case DamageType::Frost: return "frost";
             case DamageType::Shock: return "shock";
@@ -52,19 +53,21 @@ bool Rules::within(const std::optional<Ms>& since, Ms window) const {
     return since && now_() >= *since && now_() - *since <= window;
 }
 
+Ms Rules::watchdog() const {
+    return scene_ ? tune::kSceneWatchdogMs : tune::kGameWatchdogMs;
+}
+
 std::optional<Ms> Rules::nextDeadline() const {
     if (!active_) return nextReset_;
     std::optional<Ms> next;
     const auto consider = [&](Ms at) {
         if (!next || at < *next) next = at;
     };
-    if (lastTick_) consider(*lastTick_ + tune::kGameWatchdogMs);
+    if (lastTick_) consider(*lastTick_ + watchdog());
     if (merge_) consider(merge_->first + tune::kMergeMs);
     for (const Dot& dot : dots_) {
         if (dot.running) consider(*dot.lastDrop + tune::kDotWindowMs);
     }
-    if (scene_ && lastSceneSeen_) consider(*lastSceneSeen_ + tune::kOptionalFreshMs);
-    if (lastDeviceSeen_) consider(*lastDeviceSeen_ + tune::kOptionalFreshMs);
     return next;
 }
 
@@ -78,7 +81,7 @@ void Rules::poll() {
         }
         return;
     }
-    if (lastTick_ && now - *lastTick_ >= tune::kGameWatchdogMs) {
+    if (lastTick_ && now - *lastTick_ >= watchdog()) {
         deactivate();
         return;
     }
@@ -92,15 +95,6 @@ void Rules::poll() {
             dot.running = false;
             changed = true;
         }
-    }
-    if (lastSceneSeen_ && now - *lastSceneSeen_ >= tune::kOptionalFreshMs) {
-        scene_.reset();
-        lastSceneSeen_.reset();
-        changed = true;
-    }
-    if (lastDeviceSeen_ && now - *lastDeviceSeen_ >= tune::kOptionalFreshMs) {
-        lastDeviceSeen_.reset();
-        changed = true;
     }
     if (changed) sendState();
 }
@@ -132,24 +126,84 @@ void Rules::tick(const Tick& tick) {
     seenDamage_ = 0;
 
     const Ms now = now_();
-    const double seconds = lastTick_ ? static_cast<double>(now - *lastTick_) / 1000 : 0;
-    speed_ = 0;
-    if (lastPosition_ && seconds > 0 && !tick.mounted) {
-        speed_ = std::hypot(double(tick.position.x) - lastPosition_->x, double(tick.position.y) - lastPosition_->y,
-                            double(tick.position.z) - lastPosition_->z) / seconds;
+    if (!speedFrom_ || tick.scene || tick.mounted != mounted_) {
+        // SexLab moves the player into place, which is not walking. Mounting switches to the mount's position.
+        speed_ = 0;
+        speedFrom_ = {now, tick.position};
+    } else if (now - speedFrom_->at >= tune::kTickMs) {
+        // Measured over a full tick, because one frame more or less skews the shorter riding ticks.
+        const Vec3& from = speedFrom_->position;
+        speed_ = std::hypot(double(tick.position.x) - from.x, double(tick.position.y) - from.y,
+                            double(tick.position.z) - from.z) * 1000 / double(now - speedFrom_->at);
+        speedFrom_ = {now, tick.position};
     }
     lastTick_ = now;
-    lastPosition_ = tick.position;
+    mounted_ = tick.mounted;
+    gait_ = tick.gait;
+    casting_ = tick.casting;
+    arousal_ = tick.arousal;
     inCombat_ = tick.inCombat;
+    devices_ = tick.devices;
+    const bool came = tick.scene && scene_ && tick.scene->threadId == scene_->threadId &&
+                      tick.scene->orgasms > scene_->orgasms;
+    scene_ = tick.scene;
     sendState();
+    if (came) orgasm();
 }
 
 // Resend the snapshot each tick so late connections and dropped packets recover.
 void Rules::sendState() {
-    send_(std::format("active=1\nspeed={}\nin_combat={:d}\nburn_active={:d}\nfrost_active={:d}\n"
-                      "shock_active={:d}\npoison_active={:d}\nsexlab_stage={}\nsexlab_stages={}\ndevice_vibration={:d}",
-                      speed_, inCombat_, dots_[0].running, dots_[1].running, dots_[2].running, dots_[3].running,
-                      scene_ ? scene_->stage : 0, scene_ ? scene_->stageCount : 0, lastDeviceSeen_.has_value()));
+    const SceneSnapshot scene = scene_.value_or(SceneSnapshot{});
+    const Contacts& contacts = scene.contacts;
+    std::string values = "active=1";
+    const auto add = [&](std::string_view name, auto value) { values += std::format("\n{}={}", name, +value); };
+    const auto round = [](double value) { return std::round(value * 100) / 100; };
+    add("speed", mounted_ ? 0 : speed_);
+    add("in_combat", inCombat_);
+    add("burn_active", dots_[0].running);
+    add("frost_active", dots_[1].running);
+    add("shock_active", dots_[2].running);
+    add("poison_active", dots_[3].running);
+    add("sexlab_stage", std::clamp(scene.stage, 0, 128));
+    add("sexlab_stages", std::clamp(scene.stageCount, 0, 128));
+    add("device_vibration", devices_.vibration > 0);
+    add("vibration_strength", round(devices_.vibration * 100));
+    add("plug_vaginal", devices_.plugVaginal);
+    add("plug_anal", devices_.plugAnal);
+    add("piercings", devices_.piercings);
+    add("sex", scene_.has_value());
+    add("victim", scene.victim);
+    add("enjoyment", scene.enjoyment);
+    add("vaginal", contacts.vaginal);
+    add("anal", contacts.anal);
+    add("penetrated", contacts.penetrated());
+    add("oral", contacts.oral);
+    add("penis", contacts.penis());
+    add("penis_vaginal", contacts.penisVaginal);
+    add("penis_anal", contacts.penisAnal);
+    add("penis_oral", contacts.penisOral);
+    add("penis_hand", contacts.penisHand);
+    add("licked", contacts.licked);
+    add("fingered", contacts.fingered);
+    add("grinding", contacts.grinding);
+    add("thrust_depth", round(scene.thrust.depth));
+    add("thrust_rate", round(scene.thrust.rate));
+    add("thrust_tempo", round(scene.thrust.tempo));
+    add("hit_back", hitBack_);
+    add("arousal", std::clamp(arousal_, 0, 100));
+    add("casting", casting_.any);
+    add("casting_fire", casting_.fire);
+    add("casting_frost", casting_.frost);
+    add("casting_shock", casting_.shock);
+    add("casting_healing", casting_.healing);
+    // A horse that stands still sends nothing, however much it moves its head.
+    const bool riding = mounted_ && speed_ >= tune::kRidingSpeed;
+    const Thrust gait = riding ? gait_ : Thrust{};
+    add("riding", riding);
+    add("ride_speed", riding ? round(speed_) : 0);
+    add("ride_bounce", round(gait.depth));
+    add("ride_tempo", round(gait.tempo));
+    send_(std::move(values));
 }
 
 void Rules::deactivate() {
@@ -167,13 +221,19 @@ void Rules::deactivate() {
     landed_.reset();
     dots_ = {};
     lastTick_.reset();
-    lastPosition_.reset();
+    speedFrom_.reset();
     speed_ = 0;
+    mounted_ = false;
+    gait_ = {};
+    casting_ = {};
+    arousal_ = 0;
     inCombat_ = false;
     lastHeal_.reset();
     scene_.reset();
-    lastSceneSeen_.reset();
-    lastDeviceSeen_.reset();
+    devices_ = {};
+    hitBack_ = false;
+    lastOrgasm_.reset();
+    lastDeviceShock_.reset();
 }
 
 void Rules::reset() {
@@ -254,14 +314,17 @@ void Rules::addHit(const Damage& damage, const Physical& what, const Attacker& a
 void Rules::sendHit(const Hit& hit) {
     // All attributes of an impact share the same fraction of maximum health lost.
     const double fraction = std::min(1.0, hit.amount / hit.maxHealth);
-    std::string payload = std::format("!damage={}", fraction);
+    const auto from = hit.what.type == DamageType::Explosion ? Side::Neither : side(hit.attacker.heading);
+    // Sent ahead of the events so a route can place this hit.
+    hitBack_ = from == Side::Back;
+    std::string payload = std::format("hit_back={:d}\n!damage={}", hitBack_, fraction);
     const auto add = [&](std::string_view event) { payload += std::format("\n!{}={}", event, fraction); };
     if (hit.what.type != DamageType::Generic) add(name(hit.what.type));
-    const auto from = hit.what.type == DamageType::Explosion ? Side::Neither : side(hit.attacker.heading);
     if (from == Side::Front) add("front_hit");
     if (from == Side::Back) add("back_hit");
     if (hit.what.low && from != Side::Neither) add(from == Side::Front ? "groin_hit" : "butt_hit");
     if (hit.what.heavy) add("heavy_hit");
+    if (hit.what.crit) add("crit");
     send_(std::move(payload));
 }
 
@@ -310,32 +373,24 @@ void Rules::killed() {
     if (acceptingFacts()) send_("!kill");
 }
 
-void Rules::endScene(std::uint32_t threadId) {
-    if (!acceptingFacts() || !scene_ || scene_->threadId != threadId) return;
-    scene_.reset();
-    lastSceneSeen_.reset();
-    sendState();
+void Rules::orgasm() {
+    if (!acceptingFacts() || within(lastOrgasm_, tune::kOrgasmDedupeMs)) return;
+    lastOrgasm_ = now_();
+    send_("!orgasm");
 }
 
-void Rules::scene(const SceneSnapshot& snapshot) {
-    if (!acceptingFacts()) return;
-    if (!snapshot.playerPresent || !snapshot.playing || snapshot.stageCount < 1 || snapshot.stageCount > 128 ||
-        snapshot.stage < 1 || snapshot.stage > snapshot.stageCount) {
-        endScene(snapshot.threadId);
-        return;
-    }
-    const bool changed = !scene_ || scene_->stage != snapshot.stage || scene_->stageCount != snapshot.stageCount;
-    scene_ = snapshot;
-    lastSceneSeen_ = now_();
-    if (changed) sendState();
+void Rules::edge() {
+    if (acceptingFacts()) send_("!edge");
 }
 
-void Rules::deviceVibration(const DeviceVibrationSnapshot& snapshot) {
-    if (!acceptingFacts() || !snapshot.player) return;
-    const bool changed = lastDeviceSeen_.has_value() != snapshot.active;
-    if (snapshot.active) lastDeviceSeen_ = now_();
-    else lastDeviceSeen_.reset();
-    if (changed) sendState();
+void Rules::deviceShock() {
+    if (!acceptingFacts() || within(lastDeviceShock_, tune::kDeviceShockDedupeMs)) return;
+    lastDeviceShock_ = now_();
+    send_("!device_shock");
+}
+
+void Rules::cast() {
+    if (acceptingFacts()) send_("!cast");
 }
 
 }  // namespace sexmods

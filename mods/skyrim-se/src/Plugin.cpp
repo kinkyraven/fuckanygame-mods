@@ -4,7 +4,10 @@
 #include "OptionalMods.hpp"
 #include "Sender.h"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 
@@ -86,6 +89,59 @@ namespace {
         }
     }
 
+    bool IsHealing(const RE::EffectSetting* effect) {
+        using Flag = RE::EffectSetting::EffectSettingData::Flag;
+        return effect && effect->data.archetype == RE::EffectSetting::Archetype::kValueModifier &&
+               effect->data.primaryAV == RE::ActorValue::kHealth &&
+               effect->data.flags.none(Flag::kHostile, Flag::kDetrimental);
+    }
+
+    // The spell, staff, scroll, power or shout on this caster. Weapon enchantments use the same casters.
+    const RE::MagicItem* CastFrom(const RE::MagicCaster* caster) {
+        using Type = RE::MagicSystem::SpellType;
+        const auto* spell = caster ? caster->currentSpell : nullptr;
+        if (!spell) return nullptr;
+        switch (spell->GetSpellType()) {
+            case Type::kSpell: case Type::kPower: case Type::kLesserPower: case Type::kVoicePower:
+            case Type::kStaffEnchantment: case Type::kScroll:
+                return spell;
+            default:
+                return nullptr;
+        }
+    }
+
+    sexmods::Casting CastingOf(RE::Actor* player) {
+        using Source = RE::MagicSystem::CastingSource;
+        using State = RE::MagicCaster::State;
+        sexmods::Casting casting;
+        for (const auto source : {Source::kLeftHand, Source::kRightHand}) {
+            const auto* caster = player->GetMagicCaster(source);
+            const auto* spell = CastFrom(caster);
+            // From the button press, through charging and holding, to the release. kNone is an idle hand
+            // and the states after kUnk07 are interruptions.
+            if (!spell || caster->state.get() == State::kNone || caster->state.get() > State::kUnk07) continue;
+            casting.any = true;
+            for (const auto* effect : spell->effects) {
+                if (!effect) continue;
+                const auto element = ElementOf(effect->baseEffect);
+                casting.fire |= element == DamageType::Burn;
+                casting.frost |= element == DamageType::Frost;
+                casting.shock |= element == DamageType::Shock;
+                casting.healing |= IsHealing(effect->baseEffect);
+            }
+        }
+        return casting;
+    }
+
+    // Mods add whips and canes as swords or maces, so only the name tells them apart.
+    bool IsWhip(const RE::TESObjectWEAP* weapon) {
+        std::string name = weapon->GetName();
+        std::ranges::transform(name, name.begin(), [](unsigned char letter) { return char(std::tolower(letter)); });
+        return std::ranges::any_of(std::array{"whip"sv, "riding crop"sv, "flogger"sv, "paddle"sv},
+                                   [&](std::string_view word) { return name.contains(word); }) ||
+               name == "cane" || name.ends_with(" cane") || name.starts_with("cane ");
+    }
+
     DamageType DamageTypeOf(const RE::HitData& hit, RE::Actor* aggressor) {
         using Flag = RE::HitData::Flag;
         if (hit.flags.any(Flag::kExplosion)) return DamageType::Explosion;
@@ -95,6 +151,7 @@ namespace {
             if (!aggressor) return DamageType::Generic;
             return aggressor->HasKeywordString("ActorTypeNPC") ? DamageType::Blunt : DamageType::Bite;
         }
+        if (IsWhip(weapon)) return DamageType::Whip;
         switch (weapon->GetWeaponType()) {
             case RE::WEAPON_TYPE::kOneHandSword:
             case RE::WEAPON_TYPE::kOneHandAxe:
@@ -164,7 +221,8 @@ namespace {
                 using Flag = RE::HitData::Flag;
                 damage.physical = sexmods::Physical{
                     DamageTypeOf(*hit, aggressor.get()), IsLowHit(player, hit->hitPosition),
-                    hit->flags.any(Flag::kCritical, Flag::kSneakAttack, Flag::kPowerAttack)};
+                    hit->flags.any(Flag::kCritical, Flag::kSneakAttack, Flag::kPowerAttack),
+                    hit->flags.any(Flag::kCritical)};
             }
             SKSE::log::debug("health -{:.2f} of {:.0f}, last hit {:.2f}, physical {}, attacker {}", damage.amount,
                              damage.maxHealth, hit ? hit->totalDamage : 0.0f, damage.physical.has_value(),
@@ -193,6 +251,7 @@ namespace {
     class Sinks :
         public RE::BSTEventSink<RE::TESHitEvent>,
         public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
+        public RE::BSTEventSink<RE::TESSpellCastEvent>,
         public RE::BSTEventSink<RE::ActorKill::Event>,
         public RE::BSTEventSink<RE::BSAnimationGraphEvent> {
     public:
@@ -221,14 +280,28 @@ namespace {
             if (!event || event->target.get() != RE::PlayerCharacter::GetSingleton()) return Control::kContinue;
             const auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(event->magicEffect);
             if (!effect) return Control::kContinue;
-            using Flag = RE::EffectSetting::EffectSettingData::Flag;
             Magic(ElementOf(effect), event->caster.get());
-            if (effect->data.archetype == RE::EffectSetting::Archetype::kValueModifier &&
-                effect->data.primaryAV == RE::ActorValue::kHealth &&
-                effect->data.flags.none(Flag::kHostile, Flag::kDetrimental)) {
+            if (sexmods::IsDeviceShock(event->magicEffect)) {
+                Fact([](sexmods::Rules& rules) { rules.deviceShock(); });
+            }
+            if (IsHealing(effect)) {
                 Fact([&](sexmods::Rules& rules) {
                     rules.healed(event->magicEffect, event->caster ? event->caster->GetFormID() : 0);
                 });
+            }
+            return Control::kContinue;
+        }
+
+        // Sent once as a spell goes off. Scripts and perks cast through the instant caster, which is left out.
+        Control ProcessEvent(const RE::TESSpellCastEvent* event, RE::BSTEventSource<RE::TESSpellCastEvent>*) override {
+            using Source = RE::MagicSystem::CastingSource;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!event || !player || event->object.get() != player) return Control::kContinue;
+            for (const auto source : {Source::kLeftHand, Source::kRightHand, Source::kOther}) {
+                const auto* spell = CastFrom(player->GetMagicCaster(source));
+                if (!spell || spell->GetFormID() != event->spell) continue;
+                Fact([](sexmods::Rules& rules) { rules.cast(); });
+                break;
             }
             return Control::kContinue;
         }
@@ -261,6 +334,19 @@ namespace {
 
     Sinks g_sinks;
     const RE::NiAVObject* g_playerModel = nullptr;  // main thread only
+    sexmods::ThrustTracker g_gait;                  // main thread only
+    std::atomic<Ms> g_tickMs = sexmods::tune::kTickMs;
+
+    // The game seats the rider on SaddleBone, so its distance from the mount's feet is the bounce.
+    sexmods::Thrust GaitOf(const RE::Actor* mount, Ms now) {
+        auto* model = mount ? mount->Get3D(false) : nullptr;
+        const auto* saddle = model ? model->GetObjectByName("SaddleBone") : nullptr;
+        if (!saddle) {
+            g_gait.reset();
+            return {};
+        }
+        return g_gait.sample(saddle->world.translate.GetDistance(model->world.translate), now);
+    }
 
     // Runs on the main thread. Gating follows SkyrimOpenshock's Sample().
     void Sample() {
@@ -273,21 +359,29 @@ namespace {
             tick.active = !player->IsDead() && tick.health > 0;
         }
         if (tick.active) {
-            const auto position = player->GetPosition();
+            RE::NiPointer<RE::Actor> mount;
+            tick.mounted = player->IsOnMount() && player->GetMount(mount) && mount;
+            // Climbing on and off moves the player, not the horse.
+            const auto position = tick.mounted ? mount->GetPosition() : player->GetPosition();
             tick.maxHealth = MaxHealth(player);
             tick.position = {position.x, position.y, position.z};
             tick.inCombat = player->IsInCombat();
             tick.underwater = player->AsActorState()->IsSwimming();
-            tick.mounted = player->IsOnMount();
+            tick.gait = GaitOf(tick.mounted ? mount.get() : nullptr, NowMs());
+            tick.casting = CastingOf(player);
 
             // A race change, werewolf or vampire lord form builds new 3D with a new animation graph.
             if (const auto* model = player->Get3D(false); model != g_playerModel) {
                 g_playerModel = model;
                 player->AddAnimationGraphEventSink(&g_sinks);
             }
+            const auto optional = sexmods::SampleOptionalMods(player, NowMs());
+            tick.scene = optional.scene;
+            tick.devices = optional.devices;
+            tick.arousal = optional.arousal;
         }
+        g_tickMs = tick.scene || tick.mounted ? sexmods::tune::kMotionTickMs : sexmods::tune::kTickMs;
         Fact([&](sexmods::Rules& rules) { rules.tick(tick); });
-        sexmods::SampleOptionalMods(tick.active, NowMs());
     }
 
     // Asks for the next sample only after the last one ran, so a stalled main
@@ -295,7 +389,7 @@ namespace {
     void Ticker() {
         static std::atomic_flag sampled;
         for (;;) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(sexmods::tune::kTickMs));
+            std::this_thread::sleep_for(std::chrono::milliseconds(g_tickMs));
             sampled.clear();
             SKSE::GetTaskInterface()->AddTask([] {
                 Sample();
@@ -313,16 +407,12 @@ namespace {
                 auto* scripts = RE::ScriptEventSourceHolder::GetSingleton();
                 scripts->AddEventSink<RE::TESHitEvent>(&g_sinks);
                 scripts->AddEventSink<RE::TESMagicEffectApplyEvent>(&g_sinks);
+                scripts->AddEventSink<RE::TESSpellCastEvent>(&g_sinks);
                 RE::ActorKill::GetEventSource()->AddEventSink(
                     static_cast<RE::BSTEventSink<RE::ActorKill::Event>*>(&g_sinks));
                 sexmods::InstallOptionalMods({
-                    [](const sexmods::SceneSnapshot& scene) {
-                        Fact([&](sexmods::Rules& rules) { rules.scene(scene); });
-                    },
-                    [](std::uint32_t thread) { Fact([&](sexmods::Rules& rules) { rules.endScene(thread); }); },
-                    [](const sexmods::DeviceVibrationSnapshot& vibration) {
-                        Fact([&](sexmods::Rules& rules) { rules.deviceVibration(vibration); });
-                    },
+                    [] { Fact([](sexmods::Rules& rules) { rules.orgasm(); }); },
+                    [] { Fact([](sexmods::Rules& rules) { rules.edge(); }); },
                 });
                 std::thread(DeadlineWorker).detach();
                 std::thread(Ticker).detach();
@@ -333,6 +423,7 @@ namespace {
             case SKSE::MessagingInterface::kNewGame:
                 sexmods::ResetOptionalMods();
                 g_playerModel = nullptr;
+                g_gait.reset();
                 Fact([](sexmods::Rules& rules) {
                     rules.reset();
                     g_hitData.reset();

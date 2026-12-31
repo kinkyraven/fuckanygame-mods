@@ -4,15 +4,24 @@
 
 namespace sexmods {
 
-struct OptionalModCallbacks {
-    void (*scene)(const SceneSnapshot&) = nullptr;
-    void (*endScene)(std::uint32_t) = nullptr;
-    void (*deviceVibration)(const DeviceVibrationSnapshot&) = nullptr;
+struct OptionalState {
+    std::optional<SceneSnapshot> scene;
+    Devices devices;
+    int arousal = 0;  // 0 to 100
 };
 
-// All callbacks pass through Plugin.cpp's locked Fact path. Sampling and resets run on the main thread.
+struct OptionalModCallbacks {
+    void (*orgasm)() = nullptr;
+    void (*edge)() = nullptr;
+};
+
+// Reads SexLab, SexLab P+, SexLab Aroused and Devious Devices when they are installed.
+// Install, sample and reset on the main thread. The callbacks run on any thread.
 void InstallOptionalMods(OptionalModCallbacks callbacks);
-void SampleOptionalMods(bool active, Ms now);
+OptionalState SampleOptionalMods(RE::PlayerCharacter* player, Ms now);
 void ResetOptionalMods();
+
+// Whether this magic effect is the shock Devious Devices gives. Any thread.
+bool IsDeviceShock(RE::FormID effect);
 
 }  // namespace sexmods

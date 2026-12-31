@@ -15,5 +15,5 @@ if ($LASTEXITCODE) { throw 'Build failed.' }
 if ($LASTEXITCODE) { throw 'fag_stim_test failed.' }
 & "$build\rules_test.exe"
 if ($LASTEXITCODE) { throw 'rules_test failed.' }
-& "$build\optional_events_test.exe"
-if ($LASTEXITCODE) { throw 'optional_events_test failed.' }
+& "$build\scene_test.exe"
+if ($LASTEXITCODE) { throw 'scene_test failed.' }

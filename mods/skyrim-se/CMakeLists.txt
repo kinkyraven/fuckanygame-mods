@@ -30,9 +30,9 @@ target_compile_definitions(rules_test PRIVATE
     GOLDEN_LINES="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden-lines.txt")
 add_test(NAME rules COMMAND rules_test)
 
-add_executable(optional_events_test tests/optional_events_test.cpp)
-target_include_directories(optional_events_test PRIVATE src "${FAG_SDK}")
-add_test(NAME optional_events COMMAND optional_events_test)
+add_executable(scene_test tests/scene_test.cpp)
+target_include_directories(scene_test PRIVATE src "${FAG_SDK}")
+add_test(NAME scene COMMAND scene_test)
 
 # The sender also has to build as C++20, which the Cyberpunk mod uses.
 add_executable(fag_stim_test "${FAG_SDK}/tests/fag_stim_test.cpp")
